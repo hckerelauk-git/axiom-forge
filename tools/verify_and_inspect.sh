@@ -8,16 +8,14 @@ ACVM="$(pwd)/build/bin/acvm.exe"
 python - <<'PY'
 import re
 s = open('ir.txt', encoding='utf-8', errors='replace').read()
-for fn in ['tracePixel', 'boxDE', 'calcNormal', 'softShadow', 'calcAO']:
-    m = re.search(r'function ' + fn + r'\b.*?(?=\nfunction |\Z)', s, re.S)
-    if not m:
-        print('NOT FOUND', fn)
-        continue
-    print('=== IR OPS of', fn, '===')
-    lines = m.group(0).splitlines()
-    prev = ''
-    for i, ln in enumerate(lines):
-        if any(k in ln for k in ('NEG', 'BUILTIN', 'CALL', 'CMP_BRANCH', 'DIV', 'MOD', 'CONCAT', 'MEM_COPY')):
-            ctx = ' | '.join(lines[max(0,i-2):min(len(lines),i+2)])
-            print(ctx)
+m = re.search(r'function tracePixel\b.*?(?=\nfunction |\Z)', s, re.S)
+lines = m.group(0).splitlines()
+ops = {}
+for ln in lines:
+    mm = re.search(r'\d+\s+\S+\s+([A-Z_]+)(.*)$', ln)
+    if mm:
+        op, arg = mm.group(1), mm.group(2).strip()
+        ops.setdefault(op, []).append((ln.strip(), arg))
+for op, items in sorted(ops.items()):
+    print(f'{op:24s} count={len(items):4d} sample={items[0][0][:100]}')
 PY

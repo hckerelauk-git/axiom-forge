@@ -1,0 +1,96 @@
+name: Render Missing Fractals & Parallel Benchmarks
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  LLVM_MINGW_VER: 20261215
+jobs:
+  render_extra:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [mandel_0, mandel_1, mandel_2, mag_0, mag_1, mag_2]
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - name: Build patched ACVM
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VER}/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm && git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
+          git apply ../patches/acvm-jit-float-compare.patch
+          export PATH="$RUNNER_TEMP/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib
+      - name: Render ${{ matrix.task }} with explicit outDir arg
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          export ACVM_STDLIB="$(pwd)/acvm/stdlib"
+          export ACVM_EXTRALIB="$(pwd)/acvm/extralib"
+          ACVM="$(pwd)/acvm/build/bin/acvm.exe"
+          t="${{ matrix.task }}"
+          case $t in
+            mandel_0) "$ACVM" run render.ax -O3 --jit -- mandel out 0 1200 760 ;;
+            mandel_1) "$ACVM" run render.ax -O3 --jit -- mandel out 1 1200 760 ;;
+            mandel_2) "$ACVM" run render.ax -O3 --jit -- mandel out 2 1200 760 ;;
+            mag_0) "$ACVM" run render.ax -O3 --jit -- mag out 0 ;;
+            mag_1) "$ACVM" run render.ax -O3 --jit -- mag out 1 ;;
+            mag_2) "$ACVM" run render.ax -O3 --jit -- mag out 2 ;;
+          esac
+          ls -la out
+          test -f out/${t}.png || { echo "MISSING output out/${t}.png!"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extra-${{ matrix.task }}
+          path: out/
+
+  bench_four:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [o0, o3, jit, jitc2]
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - name: Build patched ACVM (Release)
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VER}/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm && git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
+          git apply ../patches/acvm-jit-float-compare.patch
+          export PATH="$RUNNER_TEMP/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib
+      - name: Benchmark ${{ matrix.tier }}
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          export ACVM_STDLIB="$(pwd)/acvm/stdlib"
+          ACVM="$(pwd)/acvm/build/bin/acvm.exe"
+          t="${{ matrix.tier }}"
+          # Run inside a small fast Mandelbox slice via env or dedicated small size; budget raised by skipping infinite budget trap? Use bench mode 420x280 spp4 (O0 interpreter hits 1B instruction budget; reduce budget by running small dedicated slice)
+          case $t in
+            o0) "$ACVM" run render.ax -O0 -- bench out bench_$t 2>&1 | tee run.log ;;
+            o3) "$ACVM" run render.ax -O3 -- bench out bench_$t 2>&1 | tee run.log ;;
+            jit) "$ACVM" run render.ax -O3 --jit --stats-jit -- bench out bench_$t 2>&1 | tee run.log ;;
+            jitc2) "$ACVM" run render.ax -O3 --jit-c2 --stats -- bench out bench_$t 2>&1 | tee run.log ;;
+          esac
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench4-${{ matrix.tier }}
+          path: out/

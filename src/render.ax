@@ -714,38 +714,38 @@ function runButterfly(string outPath, double epsRad):void {
 // Compute Mandelbox still or frame: presets:
 // 0 = Obsidian Gold Citadel, 1 = Glass Nebula Temple, 2 = Infinite Corridor Abyss,
 // 3 = Frozen Cathedral, 4..15 = rotation orbit frames
-function renderMandelboxPreset(string outPrefix, int variant, int W, int H, int spp, bool writePngFile):void {
+function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int spp, bool writePngFile):void {
     gW = W; gH = H; gSPP = spp;
     gMaxSteps = 110;
     gMaxBounce = 5;
     gIterations = 14;
     gHue = 0.0;
-    if (variant == 0) {
+    if (presetId == 0) {
         gScale = -1.95; gFold = 1.0; gMinR = 0.62;
         gRotA = 0.45; gRotB = 0.18; gIterations = 13;
         gCamX = 0.0; gCamY = -0.55; gCamZ = 4.05;
         gLookX = 0.0; gLookY = -0.05; gLookZ = 0.0;
         gFov = 1.12; gHue = 0.06; gGlass = 0;
-    } else if (variant == 1) {
+    } else if (presetId == 1) {
         gScale = -2.15; gFold = 1.0; gMinR = 0.48;
         gRotA = 0.95; gRotB = -0.32; gIterations = 12;
         gCamX = 0.0; gCamY = -0.25; gCamZ = 3.45;
         gLookX = 0.0; gLookY = 0.05; gLookZ = 0.0;
         gFov = 1.05; gHue = 0.42; gGlass = 1;
-    } else if (variant == 2) {
+    } else if (presetId == 2) {
         gScale = -2.35; gFold = 1.0; gMinR = 0.72;
         gRotA = 0.08; gRotB = 0.05; gIterations = 16;
         gCamX = 0.0; gCamY = 0.0; gCamZ = 2.65;
         gLookX = 0.0; gLookY = 0.0; gLookZ = -1.0;
         gFov = 1.25; gHue = 0.58; gMaxSteps = 130; gGlass = 0;
-    } else if (variant == 3) {
+    } else if (presetId == 3) {
         gScale = -1.72; gFold = 1.0; gMinR = 0.45;
         gRotA = -0.5; gRotB = 0.62; gIterations = 15;
         gCamX = 0.0; gCamY = -0.9; gCamZ = 3.2;
         gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
         gFov = 1.0; gHue = 0.47; gGlass = 0;
     } else {
-        int k = variant - 4;
+        int k = presetId - 4;
         double ang = (k as double) * 0.7853981633974483; // 8 frames around
         gScale = -1.95; gFold = 1.0; gMinR = 0.62;
         gRotA = 0.45 + ang; gRotB = 0.18 + 0.12 * fsin(ang * 2.0);

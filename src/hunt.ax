@@ -1,0 +1,69 @@
+// Test A: 4 vs 5 local doubles
+function test4(double x):double {
+    double a = x * 2.0;
+    double b = x + 3.0;
+    double c = a + b;
+    double d = c * 0.5;
+    return d;
+}
+function test5(double x):double {
+    double a = x * 2.0;
+    double b = x + 3.0;
+    double c = a + b;
+    double d = c * 0.5;
+    double e = d + a;
+    return e;
+}
+// Test B: branch with local vars
+function testBranch(double x):double {
+    double twoPi = 6.283185307179586;
+    int turns = (x / twoPi) as int;
+    x = x - (turns as double) * twoPi;
+    double pi = 3.141592653589793;
+    if (x > pi) { x = x - twoPi; }
+    if (x < 0.0 - pi) { x = x + twoPi; }
+    return x;
+}
+// Test C: no local caching at all (recompute inline)
+function testNoLocal(double x):double {
+    x = x - ((x / 6.283185307179586) as int as double) * 6.283185307179586;
+    if (x > 3.141592653589793) { x = x - 6.283185307179586; }
+    if (x < 0.0 - 3.141592653589793) { x = x + 6.283185307179586; }
+    return x;
+}
+// Test D: locals stored in heap pointer (avoid local slot promotion entirely)
+ptr double gHeap = null;
+function testHeap(double x):double {
+    ptr double p = gHeap;
+    @(p + 0) = x;
+    @(p + 1) = 6.283185307179586;
+    @(p + 2) = 3.141592653589793;
+    double v = @(p + 0) - ((@(p + 0) / @(p + 1)) as int as double) * @(p + 1);
+    if (v > @(p + 2)) { v = v - @(p + 1); }
+    if (v < 0.0 - @(p + 2)) { v = v + @(p + 1); }
+    return v;
+}
+// Test E: sin polynomial with locals vs without locals
+function polyLocal(double x):double {
+    double x2 = x * x;
+    double c1 = 0.16666666666666666;
+    double c2 = 0.008333333333333333;
+    double s = 1.0 - x2 * (c1 - x2 * c2);
+    return x * s;
+}
+function polyInline(double x):double {
+    return x * (1.0 - x * x * (0.16666666666666666 - x * x * 0.008333333333333333));
+}
+
+function main():void {
+    gHeap = alloc(64) as ptr double;
+    double x = 2.5307274153917776;
+    print("test4 expect 8.06145: " + test4(x) + "\n");
+    print("test5 expect 13.1229: " + test5(x) + "\n");
+    print("testBranch expect 2.530727: " + testBranch(x) + "\n");
+    print("testNoLocal expect 2.530727: " + testNoLocal(x) + "\n");
+    print("testHeap expect 2.530727: " + testHeap(x) + "\n");
+    print("polyLocal: " + polyLocal(x) + "\n");
+    print("polyInline: " + polyInline(x) + "\n");
+    eof: pass;
+}

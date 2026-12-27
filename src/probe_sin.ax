@@ -1,0 +1,51 @@
+function fsinPure(double x):double {
+    // Exact same polynomial as fsin but NO branch reduction and NO int cast
+    double x2 = x * x;
+    double s = 1.0 - x2 * (0.16666666666666666 - x2 * (0.008333333333333333 - x2 * (0.0001984126984126984 - x2 * (0.000002755731922398589 - x2 * (0.000000025087355712987173 - x2 * 0.0000000002755731922398589)))));
+    return x * s;
+}
+
+function fsinReduce(double x):double {
+    double pi = 3.141592653589793;
+    double twoPi = 6.283185307179586;
+    int turns = (x / twoPi) as int;
+    double r = x - (turns as double) * twoPi;
+    return r;
+}
+
+function fsinReduce2(double x):double {
+    double twoPi = 6.283185307179586;
+    int turns = (x / twoPi) as int;
+    x = x - (turns as double) * twoPi;
+    double pi = 3.141592653589793;
+    if (x > pi) { x = x - twoPi; }
+    if (x < 0.0 - pi) { x = x + twoPi; }
+    return x;
+}
+
+function fsinLoop(double x):double {
+    double acc = 1.0;
+    double x2 = x * x;
+    double c1 = 0.16666666666666666;
+    double c2 = 0.008333333333333333;
+    double t1 = 0.0 - x2 * c1;
+    double t2 = x2 * x2 * c2;
+    return 1.0 + t1 + t2;
+}
+
+function main():void {
+    print("turns(2.53/6.28)=" + ((2.5307274153917776 / 6.283185307179586) as int) + "\n");
+    print("fsinReduce=" + fsinReduce(2.5307274153917776) + "\n");
+    print("fsinReduce2=" + fsinReduce2(2.5307274153917776) + "\n");
+    print("fsinPure(2.53)=" + fsinPure(2.5307274153917776) + " expect ~0.573596\n");
+    print("fsinLoop=" + fsinLoop(2.5307274153917776) + "\n");
+    // Test variables passed as ptr vs local math
+    double x = 2.5307274153917776;
+    double pi = 3.141592653589793;
+    double twoPi = 6.283185307179586;
+    int turns = (x / twoPi) as int;
+    print("turns=" + turns + " twoPi=" + twoPi + "\n");
+    double prod = (turns as double) * twoPi;
+    print("prod=" + prod + " diff=" + (x - prod) + "\n");
+    eof: pass;
+}

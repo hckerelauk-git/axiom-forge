@@ -37,4 +37,6 @@ jobs:
           echo "=== O3 NO JIT ==="
           "$ACVM" run isolate.ax -O3 2>&1
           echo "=== O3 JIT ==="
-          "$ACVM" run isolate.ax -O3 --jit --stats-jit 2>&1
+          "$ACVM" run probe_sin.ax -O3 2>&1
+          echo "=== PROBE SIN JIT ==="
+          "$ACVM" run probe_sin.ax -O3 --jit --stats-jit 2>&1

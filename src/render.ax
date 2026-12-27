@@ -24,23 +24,23 @@ int gMaxBounce = 5;
 double gFov = 1.05;
 int gIterations = 16;
 
-function double dabs(double x) {
+function dabs(double x):double {
     if (x < 0.0) { return -x; }
     return x;
 }
 
-function double dmin(double a, double b) {
+function dmin(double a, double b):double {
     if (a < b) { return a; }
     return b;
 }
 
-function double dmax(double a, double b) {
+function dmax(double a, double b):double {
     if (a > b) { return a; }
     return b;
 }
 
 // Fast pure-arithmetic square root via Newton-Raphson; avoids BUILTIN hand-off in JIT.
-function double fsqrt(double x) {
+function fsqrt(double x):double {
     if (x <= 1e-30) { return 0.0; }
     double g = x;
     if (x > 4.0) {
@@ -59,7 +59,7 @@ function double fsqrt(double x) {
     return g;
 }
 
-function double fln(double x) {
+function fln(double x):double {
     // x = m * 2^e with m in [sqrt(0.5), sqrt(2)); ln(x) = ln(m) + e*ln(2)
     FBits fb = {0};
     fb.f = x;
@@ -81,7 +81,7 @@ function double fln(double x) {
     return 2.0 * z * s + (e as double) * 0.6931471805599453;
 }
 
-function double fexp(double x) {
+function fexp(double x):double {
     if (x > 20.0) { x = 20.0; }
     if (x < -20.0) { x = -20.0; }
     double n = x * 1.4426950408889634;
@@ -106,24 +106,24 @@ function double fexp(double x) {
     return s * fb.f;
 }
 
-function double fpow(double x, double y) {
+function fpow(double x, double y):double {
     if (x <= 0.0) { return 0.0; }
     return fexp(y * fln(x));
 }
 
-function double clamp01(double x) {
+function clamp01(double x):double {
     if (x < 0.0) { return 0.0; }
     if (x > 1.0) { return 1.0; }
     return x;
 }
 
-function double smoothstep(double a, double b, double x) {
+function smoothstep(double a, double b, double x):double {
     double t = clamp01((x - a) / (b - a));
     return t * t * (3.0 - 2.0 * t);
 }
 
 // Integer hash in [0, 1) — deterministic, no shared mutable RNG state.
-function double hash01(int a, int b, int c) {
+function hash01(int a, int b, int c):double {
     int h = (a * 374761393 + b * 668265263 + c * 2147483647) & 2147483647;
     h = ((h ^ (h >> 13)) * 1274126177) & 2147483647;
     h = h ^ (h >> 16);
@@ -131,7 +131,7 @@ function double hash01(int a, int b, int c) {
 }
 
 // Deterministic angle-free trig approximations on [-pi, pi] via Taylor series.
-function double fsin(double x) {
+function fsin(double x):double {
     // reduce to [-pi, pi]
     double pi = 3.141592653589793;
     double twoPi = 6.283185307179586;
@@ -145,13 +145,13 @@ function double fsin(double x) {
     return x * s;
 }
 
-function double fcos(double x) {
+function fcos(double x):double {
     return fsin(x + 1.5707963267948966);
 }
 
 // Mandelbox distance estimator — complex fold geometry, pure float math.
 // Writes trap orbit info into ptr slots [0]=trapMin, [1]=scaleAccum, [2]=iterFrac
-function double boxDE(double px, double py, double pz, ptr double info) {
+function boxDE(double px, double py, double pz, ptr double info):double {
     double x = px;
     double y = py;
     double z = pz;
@@ -197,7 +197,7 @@ function double boxDE(double px, double py, double pz, ptr double info) {
     return d;
 }
 
-function double sceneDE(double px, double py, double pz, ptr double info) {
+function sceneDE(double px, double py, double pz, ptr double info):double {
     // Rotate world around Y by gRotA and around Z by gRotB for sculptural orientation
     double ca = fcos(gRotA);
     double sa = fsin(gRotA);
@@ -210,7 +210,7 @@ function double sceneDE(double px, double py, double pz, ptr double info) {
     return boxDE(x2, y2, z1, info);
 }
 
-function void normalize3(ptr double v) {
+function normalize3(ptr double v):void {
     double l = fsqrt(@(v) * @(v) + @(v + 1) * @(v + 1) + @(v + 2) * @(v + 2)) + 1e-30;
     double inv = 1.0 / l;
     @(v) *= inv;
@@ -219,7 +219,7 @@ function void normalize3(ptr double v) {
     eof: pass;
 }
 
-function void calcNormal(double x, double y, double z, ptr double n) {
+function calcNormal(double x, double y, double z, ptr double n):void {
     double eps = 0.00035;
     double i1[4];
     double i2[4];
@@ -234,7 +234,7 @@ function void calcNormal(double x, double y, double z, ptr double n) {
     eof: pass;
 }
 
-function function double softShadow(double ox, double oy, double oz, double lx, double ly, double lz) {
+function softShadow(double ox, double oy, double oz, double lx, double ly, double lz):double {
     double tx = lx - ox; double ty = ly - oy; double tz = lz - oz;
     double maxD = fsqrt(tx * tx + ty * ty + tz * tz);
     normalize3(#tx);
@@ -253,7 +253,7 @@ function function double softShadow(double ox, double oy, double oz, double lx, 
     return res;
 }
 
-function double calcAO(double x, double y, double z, double nx, double ny, double nz) {
+function calcAO(double x, double y, double z, double nx, double ny, double nz):double {
     double occ = 0.0;
     double sca = 1.0;
     double info[4];
@@ -269,7 +269,7 @@ function double calcAO(double x, double y, double z, double nx, double ny, doubl
     return ao;
 }
 
-function void palette(double t, ptr double c) {
+function palette(double t, ptr double c):void {
     // Cosine palette (Inigo Quilez style) without calling builtin cos: uses fcos
     double ph = t + gHue;
     @(c) = 0.55 + 0.45 * fcos(6.28318 * (ph + 0.00));
@@ -278,7 +278,7 @@ function void palette(double t, ptr double c) {
     eof: pass;
 }
 
-function void background(double dx, double dy, double dz, ptr double col) {
+function background(double dx, double dy, double dz, ptr double col):void {
     double horizon = 1.0 - dabs(dy);
     horizon = horizon * horizon * horizon;
     // Deep studio space gradient with subtle nebula
@@ -289,7 +289,7 @@ function void background(double dx, double dy, double dz, ptr double col) {
     eof: pass;
 }
 
-function void tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr unsigned int8 rgb) {
+function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr unsigned int8 rgb):void {
     double accR = 0.0;
     double accG = 0.0;
     double accB = 0.0;
@@ -505,7 +505,7 @@ double gSpan = 0.0025;
 int gFractalIter = 900;
 double gTrapMix = 0.0;
 
-function void mandelRow(int row) {
+function mandelRow(int row):void {
     ptr unsigned int8 rgb = gOutBuf;
     double invH = 1.0 / (gH as double);
     for (int x = 0; x < gW; x++) {
@@ -568,7 +568,7 @@ function private mandelRowWorker(int row):int {
 }
 
 // ── Magnetic pendulum fractal (Newton basin boundaries of 3 hidden magnets + field twist) ──
-function void magneticRow(int row) {
+function magneticRow(int row):void {
     ptr unsigned int8 rgb = gOutBuf;
     for (int x = 0; x < gW; x++) {
         double px = ((x as double) / (gW as double) - 0.5) * 3.6;
@@ -635,7 +635,7 @@ function private magneticRowWorker(int row):int {
 
 // ── Three-body butterfly effect: two universes differing by 1e-6 in one velocity ──
 // Figure-8 periodic orbit (Simo / Chenciner-Montgomery) + tiny perturbation.
-function void pendulumDeriv(ptr double s, ptr double out) {
+function pendulumDeriv(ptr double s, ptr double out):void {
     double t1 = @(s);
     double w1 = @(s + 1);
     double t2 = @(s + 2);
@@ -656,7 +656,7 @@ function void pendulumDeriv(ptr double s, ptr double out) {
     eof: pass;
 }
 
-function void rk4Step(ptr double s, double dt) {
+function rk4Step(ptr double s, double dt):void {
     double k1[4];
     double k2[4];
     double k3[4];
@@ -675,7 +675,7 @@ function void rk4Step(ptr double s, double dt) {
     eof: pass;
 }
 
-function void runButterfly(string outPath, double epsRad) {
+function runButterfly(string outPath, double epsRad):void {
     // Double pendulum, RK4 integrator: 145 deg, 10 deg, perturbation epsRad on theta1 of B.
     double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
     double b[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
@@ -714,7 +714,7 @@ function void runButterfly(string outPath, double epsRad) {
 // Compute Mandelbox still or frame: presets:
 // 0 = Obsidian Gold Citadel, 1 = Glass Nebula Temple, 2 = Infinite Corridor Abyss,
 // 3 = Frozen Cathedral, 4..15 = rotation orbit frames
-void renderMandelboxPreset(string outPrefix, int variant, int W, int H, int spp, bool writePngFile) {
+function renderMandelboxPreset(string outPrefix, int variant, int W, int H, int spp, bool writePngFile):void {
     gW = W; gH = H; gSPP = spp;
     gMaxSteps = 110;
     gMaxBounce = 5;
@@ -772,7 +772,7 @@ void renderMandelboxPreset(string outPrefix, int variant, int W, int H, int spp,
     eof: pass;
 }
 
-void renderMandelbrot(string outPrefix, double cx, double cy, double span, int iters, int W, int H) {
+function renderMandelbrot(string outPrefix, double cx, double cy, double span, int iters, int W, int H):void {
     gW = W; gH = H;
     gCenterX = cx; gCenterY = cy; gSpan = span; gFractalIter = iters;
     ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
@@ -788,7 +788,7 @@ void renderMandelbrot(string outPrefix, double cx, double cy, double span, int i
     eof: pass;
 }
 
-void renderMagnetic(string outPrefix, double rotA, int W, int H) {
+function renderMagnetic(string outPrefix, double rotA, int W, int H):void {
     gW = W; gH = H; gRotA = rotA;
     ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
     gOutBuf = buf;
@@ -803,7 +803,7 @@ void renderMagnetic(string outPrefix, double rotA, int W, int H) {
 }
 
 // Tier benchmark & cross-tier pixel equality on a fixed slice of Mandelbox
-void runTierBench(string outPrefix, int W, int H, int spp) {
+function runTierBench(string outPrefix, int W, int H, int spp):void {
     renderMandelboxPreset(outPrefix, 0, W, H, spp, true);
     eof: pass;
 }

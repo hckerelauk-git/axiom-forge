@@ -33,7 +33,7 @@ jobs:
           git apply acvm-jit-float-compare.patch
           export PATH="$LLVM_MINGW/bin:$PATH"
           cmake --build build -j 4 --target acvm
-          cp repo/src/*.ax ./
+          cp ../repo/src/*.ax ./
           ACVM="$(pwd)/build/bin/acvm.exe"
           echo "=== PROBE AFTER PATCH ==="
           "$ACVM" run probe_sin.ax -O3 --jit --stats-jit 2>&1 | head -n 16

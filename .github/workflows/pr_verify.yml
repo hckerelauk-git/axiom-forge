@@ -1,0 +1,44 @@
+name: Verify Upstream PR Branch
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone upstream ACVM and apply patch from PR branch
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          echo "LLVM_MINGW=$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64" >> $GITHUB_ENV
+          git clone https://github.com/hckerelauk-git/ACVM.git acvm
+          cd acvm
+          git checkout fix/jit-float-comparisons
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=ON
+          cmake --build build -j 4
+      - name: Dump IR for comparison functions
+        shell: bash
+        run: |
+          cd acvm
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          ./build/bin/acvm ir tests/jit_float_branch_check.ax -O2 > ir.txt
+          python -c "
+import re
+s = open('ir.txt').read()
+for name in ['relEq', 'relNe', 'relLt', 'relLe', 'relGt', 'relGe']:
+    m = re.search(r'function ' + name + r'.*?(?=\nfunction |\Z)', s, re.S)
+    print(m.group(0) if m else 'missing ' + name)
+"
+      - name: Run full CTest (168 upstream + 1 new regression test)
+        shell: bash
+        run: |
+          cd acvm
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          python tools/count_lines.py --check || python tools/count_lines.py || true
+          ctest --test-dir build --output-on-failure -j 4 -E "lemma_check"

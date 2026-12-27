@@ -1,17 +1,16 @@
 import (io);
 
-function private crc32Step(int crc, int byte):int {
-    crc = crc ^ (byte & 255);
+function private crc32Step(unsigned int crc, int byte):unsigned int {
+    crc = crc ^ ((byte & 255) as unsigned int);
     for (int k = 0; k < 8; k++) {
-        if ((crc & 1) != 0) {
-            crc = (crc >> 1) ^ 0xEDB88320;
+        if ((crc & 1u) != 0u) {
+            crc = (crc >> 1) ^ 3988292384u;
         } else {
             crc = crc >> 1;
         }
     }
     return crc;
 }
-
 
 function private adler32(ptr unsigned int8 data, int length):int {
     int a = 1;
@@ -23,7 +22,7 @@ function private adler32(ptr unsigned int8 data, int length):int {
     return b * 65536 + a;
 }
 
-function private putBE32(ptr unsigned int8 out, int at, int value):void {
+function private putBE32(ptr unsigned int8 out, int at, unsigned int value):void {
     @(out + at) = ((value >> 24) & 255) as unsigned int8;
     @(out + at + 1) = ((value >> 16) & 255) as unsigned int8;
     @(out + at + 2) = ((value >> 8) & 255) as unsigned int8;
@@ -76,7 +75,7 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
         }
         pos += len;
     }
-    putBE32(z, zp, adler32(raw, rawLen));
+    putBE32(z, zp, adler32(raw, rawLen) as unsigned int);
     zp += 4;
 
     int total = 8 + 12 + 13 + 12 + zp + 12 + 12;
@@ -90,7 +89,7 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     @(png + 6) = 26 as unsigned int8;
     @(png + 7) = 10 as unsigned int8;
 
-    putBE32(png, 8, 13);
+    putBE32(png, 8, 13u);
     @(png + 12) = 73 as unsigned int8;
     @(png + 13) = 72 as unsigned int8;
     @(png + 14) = 68 as unsigned int8;
@@ -102,14 +101,15 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     @(png + 26) = 0 as unsigned int8;
     @(png + 27) = 0 as unsigned int8;
     @(png + 28) = 0 as unsigned int8;
-    int ihdrCrc = -1;
+    unsigned int ihdrCrc = 4294967295u;
     for (int i = 12; i < 29; i++) {
         ihdrCrc = crc32Step(ihdrCrc, @(png + i) as int);
     }
-    putBE32(png, 29, ~ihdrCrc);
+    ihdrCrc = ~ihdrCrc;
+    putBE32(png, 29, ihdrCrc);
 
     int idatLenPos = 33;
-    putBE32(png, idatLenPos, zp);
+    putBE32(png, idatLenPos, zp as unsigned int);
     @(png + 37) = 73 as unsigned int8;
     @(png + 38) = 68 as unsigned int8;
     @(png + 39) = 65 as unsigned int8;
@@ -117,13 +117,14 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     for (int i = 0; i < zp; i++) {
         @(png + 41 + i) = @(z + i);
     }
-    int idatCrc = -1;
+    unsigned int idatCrc = 4294967295u;
     for (int i = 37; i < 41 + zp; i++) {
         idatCrc = crc32Step(idatCrc, @(png + i) as int);
     }
+    idatCrc = ~idatCrc;
     int endPos = 41 + zp;
     putBE32(png, endPos, idatCrc);
-    putBE32(png, endPos + 4, 0);
+    putBE32(png, endPos + 4, 0u);
     @(png + endPos + 8) = 73 as unsigned int8;
     @(png + endPos + 9) = 69 as unsigned int8;
     @(png + endPos + 10) = 78 as unsigned int8;

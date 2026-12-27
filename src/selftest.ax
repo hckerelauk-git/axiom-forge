@@ -11,11 +11,11 @@ function private crcCheckKnownVector():void {
         // ASCII codes of digits '1'..'9'
         @(raw + i) = (49 + i) as unsigned int8;
     }
-    unsigned int crc = 4294967295u;
+    unsigned int crc = 4294967295u32;
     for (int i = 0; i < 9; i++) {
         crc = crc ^ ((@(raw + i) as int) as unsigned int);
         for (int k = 0; k < 8; k++) {
-            if ((crc & 1u) != 0u) { crc = (crc >> 1) ^ 3988292384u; } else { crc = crc >> 1; }
+            if ((crc & 1u32) != 0u32) { crc = (crc >> 1) ^ 3988292384u32; } else { crc = crc >> 1; }
         }
     }
     crc = ~crc;

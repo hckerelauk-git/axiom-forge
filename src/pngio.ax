@@ -3,8 +3,8 @@ import (io);
 function private crc32Step(unsigned int crc, int byte):unsigned int {
     crc = crc ^ ((byte & 255) as unsigned int);
     for (int k = 0; k < 8; k++) {
-        if ((crc & 1u) != 0u) {
-            crc = (crc >> 1) ^ 3988292384u;
+        if ((crc & 1u32) != 0u32) {
+            crc = (crc >> 1) ^ 3988292384u32;
         } else {
             crc = crc >> 1;
         }
@@ -89,7 +89,7 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     @(png + 6) = 26 as unsigned int8;
     @(png + 7) = 10 as unsigned int8;
 
-    putBE32(png, 8, 13u);
+    putBE32(png, 8, 13u32);
     @(png + 12) = 73 as unsigned int8;
     @(png + 13) = 72 as unsigned int8;
     @(png + 14) = 68 as unsigned int8;
@@ -101,7 +101,7 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     @(png + 26) = 0 as unsigned int8;
     @(png + 27) = 0 as unsigned int8;
     @(png + 28) = 0 as unsigned int8;
-    unsigned int ihdrCrc = 4294967295u;
+    unsigned int ihdrCrc = 4294967295u32;
     for (int i = 12; i < 29; i++) {
         ihdrCrc = crc32Step(ihdrCrc, @(png + i) as int);
     }
@@ -117,14 +117,14 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     for (int i = 0; i < zp; i++) {
         @(png + 41 + i) = @(z + i);
     }
-    unsigned int idatCrc = 4294967295u;
+    unsigned int idatCrc = 4294967295u32;
     for (int i = 37; i < 41 + zp; i++) {
         idatCrc = crc32Step(idatCrc, @(png + i) as int);
     }
     idatCrc = ~idatCrc;
     int endPos = 41 + zp;
     putBE32(png, endPos, idatCrc);
-    putBE32(png, endPos + 4, 0u);
+    putBE32(png, endPos + 4, 0u32);
     @(png + endPos + 8) = 73 as unsigned int8;
     @(png + endPos + 9) = 69 as unsigned int8;
     @(png + endPos + 10) = 78 as unsigned int8;

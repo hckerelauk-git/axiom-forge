@@ -19,7 +19,13 @@ function private crcCheckKnownVector():void {
         }
     }
     crc = ~crc;
-    checkInt(crc as int, -873187402, "CRC32 known vector 123456789");
+    int crcSigned = -1;
+    if (crc >= 2147483648u32) {
+        crcSigned = ((crc - 2147483648u32) as int) - 2147483647 - 1;
+    } else {
+        crcSigned = crc as int;
+    }
+    checkInt(crcSigned, -873187402, "CRC32 known vector 123456789");
     free(s);
     eof: pass;
 }

@@ -12,14 +12,14 @@ function private crc32Step(unsigned int crc, int byte):unsigned int {
     return crc;
 }
 
-function private adler32(ptr unsigned int8 data, int length):int {
-    int a = 1;
-    int b = 0;
+function private adler32(ptr unsigned int8 data, int length):unsigned int {
+    unsigned int a = 1u32;
+    unsigned int b = 0u32;
     for (int i = 0; i < length; i++) {
-        a = (a + (@(data + i) as int)) % 65521;
-        b = (b + a) % 65521;
+        a = (a + (@(data + i) as unsigned int)) % 65521u32;
+        b = (b + a) % 65521u32;
     }
-    return b * 65536 + a;
+    return b * 65536u32 + a;
 }
 
 function private putBE32(ptr unsigned int8 out, int at, unsigned int value):void {
@@ -75,7 +75,7 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
         }
         pos += len;
     }
-    putBE32(z, zp, adler32(raw, rawLen) as unsigned int);
+    putBE32(z, zp, adler32(raw, rawLen));
     zp += 4;
 
     int total = 8 + 12 + 13 + 12 + zp + 12 + 12;

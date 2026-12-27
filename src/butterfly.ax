@@ -1,0 +1,178 @@
+import ("config.ax");
+import ("pngio.ax");
+import (io);
+
+function pendulumDeriv(ptr double s, ptr double out):void {
+    double t1 = @(s);
+    double w1 = @(s + 1);
+    double t2 = @(s + 2);
+    double w2 = @(s + 3);
+    double d = t1 - t2;
+    double sd = fsin(d);
+    double cd = fcos(d);
+    double L1 = 1.0;
+    double L2 = 1.0;
+    double g = 9.81;
+    double den = 3.0 - fcos(2.0 * d);
+    double a1 = ((0.0 - 3.0) * g * fsin(t1) - g * fsin(t1 - 2.0 * t2) - 2.0 * sd * (w2 * w2 * L2 + w1 * w1 * L1 * cd)) / (L1 * den);
+    double a2 = (2.0 * sd * (2.0 * w1 * w1 * L1 + 2.0 * g * fcos(t1) + w2 * w2 * L2 * cd)) / (L2 * den);
+    @(out) = w1;
+    @(out + 1) = a1;
+    @(out + 2) = w2;
+    @(out + 3) = a2;
+    eof: pass;
+}
+
+function rk4Step(ptr double s, double dt):void {
+    double k1[4] = {0.0, 0.0, 0.0, 0.0};
+    double k2[4] = {0.0, 0.0, 0.0, 0.0};
+    double k3[4] = {0.0, 0.0, 0.0, 0.0};
+    double k4[4] = {0.0, 0.0, 0.0, 0.0};
+    double tmp[4] = {0.0, 0.0, 0.0, 0.0};
+    pendulumDeriv(s, #k1[0]);
+    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + 0.5 * dt * k1[i]; }
+    pendulumDeriv(#tmp[0], #k2[0]);
+    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + 0.5 * dt * k2[i]; }
+    pendulumDeriv(#tmp[0], #k3[0]);
+    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + dt * k3[i]; }
+    pendulumDeriv(#tmp[0], #k4[0]);
+    for (int i = 0; i < 4; i++) {
+        @(s + i) = @(s + i) + (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+    }
+    eof: pass;
+}
+
+function runButterfly(string outPath, double epsRad):void {
+    removeFile(outPath);
+    double dt = 0.0015;
+    int steps = 5600;
+    int stride = 6;
+
+    appendTextFile(outPath, "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"a\":[");
+    double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    for (int st = 0, frame = 0; st <= steps; st++) {
+        if (st % stride == 0) {
+            if (frame > 0) { appendTextFile(outPath, ","); }
+            double ax1 = fsin(a[0]); double ay1 = 0.0 - fcos(a[0]);
+            double ax2 = ax1 + fsin(a[2]); double ay2 = ay1 - fcos(a[2]);
+            appendTextFile(outPath, "[" + ftoa(ax1) + "," + ftoa(ay1) + "," + ftoa(ax2) + "," + ftoa(ay2) + "]");
+            frame++;
+        }
+        rk4Step(#a[0], dt);
+    }
+
+    appendTextFile(outPath, "],\"b\":[");
+    double b[4] = {2.5307274153917776 + epsRad, 0.0, 0.17453292519943295, 0.0};
+    for (int st = 0; st <= steps; st++) {
+        if (st % stride == 0) {
+            if (st > 0) { appendTextFile(outPath, ","); }
+            double bx1 = fsin(b[0]); double by1 = 0.0 - fcos(b[0]);
+            double bx2 = bx1 + fsin(b[2]); double by2 = by1 - fcos(b[2]);
+            appendTextFile(outPath, "[" + ftoa(bx1) + "," + ftoa(by1) + "," + ftoa(bx2) + "," + ftoa(by2) + "]");
+        }
+        rk4Step(#b[0], dt);
+    }
+
+    appendTextFile(outPath, "],\"sep\":[");
+    a[0] = 2.5307274153917776; a[1] = 0.0; a[2] = 0.17453292519943295; a[3] = 0.0;
+    b[0] = a[0] + epsRad; b[1] = 0.0; b[2] = a[2]; b[3] = 0.0;
+    int idx = 0;
+    for (int st = 0; st <= steps; st++) {
+        if (st % stride == 0) {
+            if (idx > 0) { appendTextFile(outPath, ","); }
+            double ddx = (fsin(a[0]) + fsin(a[2])) - (fsin(b[0]) + fsin(b[2]));
+            double ddy = ((0.0 - fcos(a[0])) - fcos(a[2])) - ((0.0 - fcos(b[0])) - fcos(b[2]));
+            appendTextFile(outPath, ftoa(fsqrt(ddx * ddx + ddy * ddy)));
+            idx++;
+        }
+        rk4Step(#a[0], dt);
+        rk4Step(#b[0], dt);
+    }
+    appendTextFile(outPath, "]}");
+    eof: pass;
+}
+
+function plotLineBuf(ptr unsigned int8 buf, int x0, int y0, int x1, int y1, double r, double g, double b):void {
+    int dx = x1 - x0; if (dx < 0) { dx = 0 - dx; }
+    int dy = y1 - y0; if (dy < 0) { dy = 0 - dy; }
+    int steps = dx; if (dy > steps) { steps = dy; }
+    if (steps < 1) { steps = 1; }
+    for (int i = 0; i <= steps; i++) {
+        int x = x0 + (x1 - x0) * i / steps;
+        int y = y0 + (y1 - y0) * i / steps;
+        if (x >= 2 && y >= 2 && x < gW - 2 && y < gH - 2) {
+            for (int oy = 0 - 1; oy <= 1; oy++) {
+                for (int ox = 0 - 1; ox <= 1; ox++) {
+                    double w = 0.35;
+                    if (ox == 0 && oy == 0) { w = 1.0; }
+                    int idx = ((y + oy) * gW + (x + ox)) * 3;
+                    int nr = (buf[idx] as int) + (r * w * 85.0) as int;
+                    int ng = (buf[idx + 1] as int) + (g * w * 85.0) as int;
+                    int nb = (buf[idx + 2] as int) + (b * w * 85.0) as int;
+                    if (nr > 255) { nr = 255; }
+                    if (ng > 255) { ng = 255; }
+                    if (nb > 255) { nb = 255; }
+                    buf[idx] = nr as unsigned int8;
+                    buf[idx + 1] = ng as unsigned int8;
+                    buf[idx + 2] = nb as unsigned int8;
+                }
+            }
+        }
+    }
+    eof: pass;
+}
+
+function renderButterflyPoster(string outPrefix, double epsRad):void {
+    gW = 1200; gH = 750;
+    ptr unsigned int8 buf = alloc(gW * gH * 3) as ptr unsigned int8;
+    for (int y = 0; y < gH; y++) {
+        for (int x = 0; x < gW; x++) {
+            // Subtle radial vignette
+            double nx = (x as double) / gW - 0.5;
+            double ny = (y as double) / gH - 0.5;
+            double vig = fmax_helper(0.0, 1.0 - (nx * nx + ny * ny) * 2.0);
+            int idx = (y * gW + x) * 3;
+            buf[idx] = (6 + (vig * 8.0) as int) as unsigned int8;
+            buf[idx + 1] = (10 + (vig * 10.0) as int) as unsigned int8;
+            buf[idx + 2] = (22 + (vig * 18.0) as int) as unsigned int8;
+        }
+    }
+
+    double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    double b[4] = {2.5307274153917776 + epsRad, 0.0, 0.17453292519943295, 0.0};
+    double dt = 0.0015;
+    double cx = 600.0; double cy = 375.0; double scale = 165.0;
+    int lastAx = 0; int lastAy = 0;
+    int lastBx = 0; int lastBy = 0;
+    int m = 0;
+    for (int st = 0; st < 8400; st++) {
+        if (st % 6 == 0) {
+            double ax2 = fsin(a[0]) + fsin(a[2]);
+            double ay2 = (0.0 - fcos(a[0])) - fcos(a[2]);
+            double bx2 = fsin(b[0]) + fsin(b[2]);
+            double by2 = (0.0 - fcos(b[0])) - fcos(b[2]);
+            int pxA = (cx + ax2 * scale) as int;
+            int pyA = (cy - ay2 * scale) as int;
+            int pxB = (cx + bx2 * scale) as int;
+            int pyB = (cy - by2 * scale) as int;
+            double frac = (m as double) / 1400.0;
+            if (m > 0) {
+                plotLineBuf(buf, lastAx, lastAy, pxA, pyA, 0.10 + 0.6 * frac, 0.8, 1.0);
+                plotLineBuf(buf, lastBx, lastBy, pxB, pyB, 1.0, 0.28 + 0.35 * frac, 0.25 + 0.4 * (1.0 - frac));
+            }
+            lastAx = pxA; lastAy = pyA;
+            lastBx = pxB; lastBy = pyB;
+            m++;
+        }
+        rk4Step(#a[0], dt);
+        rk4Step(#b[0], dt);
+    }
+    writePng(outPrefix + ".png", gW, gH, buf);
+    free(buf);
+    eof: pass;
+}
+
+function fmax_helper(double a, double b):double {
+    if (a > b) { return a; }
+    return b;
+}

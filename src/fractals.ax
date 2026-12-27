@@ -1,0 +1,170 @@
+import ("config.ax");
+import ("pngio.ax");
+import (time);
+
+function mandelRow(int row):void {
+    ptr unsigned int8 rgb = gOutBuf;
+    double invH = 1.0 / (gH as double);
+    for (int x = 0; x < gW; x++) {
+        double cx = gCenterX + (((x as double) / (gW as double) - 0.5) * (gW as double) * invH) * gSpan;
+        double cy = gCenterY + ((0.5 - (row as double) * invH)) * gSpan;
+        double zx = 0.0; double zy = 0.0;
+        int i = 0;
+        double r2 = 0.0;
+        double minD = 1e9;
+        while (i < gFractalIter) {
+            double x2 = zx * zx;
+            double y2 = zy * zy;
+            zy = 2.0 * zx * zy + cy;
+            zx = x2 - y2 + cx;
+            r2 = zx * zx + zy * zy;
+            double distOrbit = dabs(r2 - 1.0);
+            if (distOrbit < minD) { minD = distOrbit; }
+            if (r2 > 256.0) { break; }
+            i++;
+        }
+        int idx = (row * gW + x) * 3;
+        double rC = 0.0; double gC = 0.0; double bC = 0.0;
+        if (i < gFractalIter) {
+            double lr = fln(dmax(r2, 1.000001));
+            double nu = (i as double) + 1.0 - fln(0.5 * lr / 0.69314718) / 0.69314718;
+            double t = nu * 0.016;
+            double band = 0.5 + 0.5 * fsin(t * 6.2831853);
+            rC = 0.5 + 0.5 * fsin(t * 6.28318 + 0.4);
+            gC = 0.5 + 0.5 * fsin(t * 6.28318 + 2.5);
+            bC = 0.5 + 0.5 * fcos(t * 6.28318 * 0.5 + 1.1);
+            double slope = fsqrt(minD) * 8.0;
+            double shade = 1.0 / (1.0 + slope * slope * 0.08);
+            rC = rC * (0.3 + 1.0 * shade) * (0.35 + 0.65 * band);
+            gC = gC * (0.3 + 1.0 * shade) * (0.35 + 0.65 * band);
+            bC = bC * (0.3 + 1.0 * shade);
+        } else {
+            double glow = 1.0 / (1.0 + 35.0 * fsqrt(minD));
+            rC = 0.02 + 0.65 * glow;
+            gC = 0.02 + 0.24 * glow;
+            bC = 0.08 + 0.45 * glow;
+        }
+        int r8 = (fpow(clamp01(rC), 0.555) * 255.0) as int;
+        int g8 = (fpow(clamp01(gC), 0.555) * 255.0) as int;
+        int b8 = (fpow(clamp01(bC), 0.555) * 255.0) as int;
+        if (r8 > 255) { r8 = 255; }
+        if (g8 > 255) { g8 = 255; }
+        if (b8 > 255) { b8 = 255; }
+        @(rgb + idx) = r8 as unsigned int8;
+        @(rgb + idx + 1) = g8 as unsigned int8;
+        @(rgb + idx + 2) = b8 as unsigned int8;
+    }
+    eof: pass;
+}
+
+function private mandelRowWorker(int row):int {
+    mandelRow(row);
+    return 0;
+    eof: pass;
+}
+
+function magneticRow(int row):void {
+    ptr unsigned int8 rgb = gOutBuf;
+    double ang0 = gRotA;
+    double ang1 = gRotA + 2.0943951023931953;
+    double ang2 = gRotA + 4.1887902047863905;
+    double m0x = 1.05 * fcos(ang0); double m0y = 1.05 * fsin(ang0);
+    double m1x = 1.05 * fcos(ang1); double m1y = 1.05 * fsin(ang1);
+    double m2x = 1.05 * fcos(ang2); double m2y = 1.05 * fsin(ang2);
+
+    for (int x = 0; x < gW; x++) {
+        double bx = ((x as double) / (gW as double) - 0.5) * 3.6;
+        double by = (0.5 - (row as double) / (gH as double)) * 2.4;
+        double vx = 0.0; double vy = 0.0;
+        int winner = 0 - 1;
+        int steps = 0;
+        double accTrap = 0.0;
+        while (steps < 340) {
+            double fx = (0.0 - 0.28) * bx - 1.35 * vx;
+            double fy = (0.0 - 0.28) * by - 1.35 * vy;
+            double dx = m0x - bx; double dy = m0y - by;
+            double r2 = dx * dx + dy * dy + 0.035;
+            double invR = 1.0 / fsqrt(r2);
+            double f = 1.35 * invR / r2;
+            fx += f * dx; fy += f * dy;
+
+            dx = m1x - bx; dy = m1y - by;
+            r2 = dx * dx + dy * dy + 0.035;
+            invR = 1.0 / fsqrt(r2);
+            f = 1.35 * invR / r2;
+            fx += f * dx; fy += f * dy;
+
+            dx = m2x - bx; dy = m2y - by;
+            r2 = dx * dx + dy * dy + 0.035;
+            invR = 1.0 / fsqrt(r2);
+            f = 1.35 * invR / r2;
+            fx += f * dx; fy += f * dy;
+
+            vx += fx * 0.025;
+            vy += fy * 0.025;
+            bx += vx * 0.025;
+            by += vy * 0.025;
+            accTrap += dabs(bx * by) * 0.02;
+            steps++;
+            if (steps > 40) {
+                double d0x = m0x - bx; double d0y = m0y - by;
+                double d1x = m1x - bx; double d1y = m1y - by;
+                double d2x = m2x - bx; double d2y = m2y - by;
+                if (d0x * d0x + d0y * d0y < 0.0015) { winner = 0; break; }
+                if (d1x * d1x + d1y * d1y < 0.0015) { winner = 1; break; }
+                if (d2x * d2x + d2y * d2y < 0.0015) { winner = 2; break; }
+            }
+        }
+        double energy = 1.0 / (1.0 + 0.05 * (steps as double));
+        double w = accTrap * 0.2;
+        double rC = 0.08; double gC = 0.08; double bC = 0.12;
+        if (winner == 0) { rC = 1.0; gC = 0.22; bC = 0.32; }
+        if (winner == 1) { rC = 0.12; gC = 0.85; bC = 0.78; }
+        if (winner == 2) { rC = 0.95; gC = 0.72; bC = 0.12; }
+        rC = rC * (0.25 + 0.95 * energy) + 0.18 * fsin(w);
+        gC = gC * (0.25 + 0.95 * energy) + 0.12 * fcos(w);
+        bC = bC * (0.25 + 0.95 * energy) + 0.10 * fsin(w * 1.7);
+        int idx = (row * gW + x) * 3;
+        @(rgb + idx) = ((clamp01(rC) * 255.0) as int) as unsigned int8;
+        @(rgb + idx + 1) = ((clamp01(gC) * 255.0) as int) as unsigned int8;
+        @(rgb + idx + 2) = ((clamp01(bC) * 255.0) as int) as unsigned int8;
+    }
+    eof: pass;
+}
+
+function private magneticRowWorker(int row):int {
+    magneticRow(row);
+    return 0;
+    eof: pass;
+}
+
+function renderMandelbrot(string outPrefix, double cx, double cy, double span, int iters, int W, int H):void {
+    gW = W; gH = H;
+    gCenterX = cx; gCenterY = cy; gSpan = span; gFractalIter = iters;
+    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
+    gOutBuf = buf;
+    int64 t0 = timeMonotonicNs();
+    parallelFor(0, H, mandelRowWorker);
+    int64 t1 = timeMonotonicNs();
+    double ms = ((t1 - t0) as double) / 1000000.0;
+    writePng(outPrefix + ".png", W, H, buf);
+    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"iterations\":" + itoa(iters, 10) + ",\"span\":" + ftoa(span) + ",\"ms\":" + ftoa(ms) + "}";
+    writeTextFile(outPrefix + ".json", st);
+    free(buf);
+    eof: pass;
+}
+
+function renderMagnetic(string outPrefix, double rotA, int W, int H):void {
+    gW = W; gH = H; gRotA = rotA;
+    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
+    gOutBuf = buf;
+    int64 t0 = timeMonotonicNs();
+    parallelFor(0, H, magneticRowWorker);
+    int64 t1 = timeMonotonicNs();
+    double ms = ((t1 - t0) as double) / 1000000.0;
+    writePng(outPrefix + ".png", W, H, buf);
+    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"ms\":" + ftoa(ms) + "}";
+    writeTextFile(outPrefix + ".json", st);
+    free(buf);
+    eof: pass;
+}

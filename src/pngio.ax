@@ -94,8 +94,8 @@ function writePng(string path, int width, int height, ptr unsigned int8 rgb):int
     @(png + 13) = 72 as unsigned int8;
     @(png + 14) = 68 as unsigned int8;
     @(png + 15) = 82 as unsigned int8;
-    putBE32(png, 16, width);
-    putBE32(png, 20, height);
+    putBE32(png, 16, width as unsigned int);
+    putBE32(png, 20, height as unsigned int);
     @(png + 24) = 8 as unsigned int8;
     @(png + 25) = 2 as unsigned int8;
     @(png + 26) = 0 as unsigned int8;

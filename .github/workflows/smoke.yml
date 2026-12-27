@@ -49,8 +49,10 @@ jobs:
           export PATH="$LLVM_MINGW/bin:$PATH"
           ACVM="$(pwd)/build/bin/acvm.exe"
           echo "=== SEMA CHECK ==="
-          "$ACVM" check selftest.ax
-          "$ACVM" check render.ax
+          "$ACVM" check selftest.ax; RC1=$?
+          "$ACVM" check render.ax; RC2=$?
+          echo "rc selftest=$RC1 render=$RC2"
+          if [ "$RC1" != "0" ] || [ "$RC2" != "0" ]; then exit 1; fi
           echo "=== SELFTEST O0 ==="
           "$ACVM" run selftest.ax -O0
           echo "=== SELFTEST JIT ==="

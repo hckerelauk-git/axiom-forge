@@ -41,6 +41,18 @@ jobs:
           "$ACVM" run render.ax -O3 --jit --stats-jit -- box test_render 0 480 320 4 > render.log 2>&1 || { cat render.log; exit 1; }
           grep -E "jit:|tracePixel|boxDE|sceneDE" render.log
           cat test_render/box_0.json
+          echo "=== NEG LINES IN TRACEPIXEL IR ==="
+          "$ACVM" ir render.ax -O3 > ir.txt 2>&1
+          python -c "
+import re
+s = open('ir.txt').read()
+m = re.search(r'function tracePixel.*?(?=\nfunction |\Z)', s, re.S)
+if m:
+    lines = m.group(0).splitlines()
+    for ln in lines:
+        if 'NEG' in ln or 'DIV' in ln or 'BUILTIN' in ln or 'MEM_COPY' in ln or 'CALL ' in ln:
+            print(ln)
+"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-renders

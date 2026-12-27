@@ -1,75 +1,84 @@
 #!/usr/bin/env python3
-"""Build the inline WorkBuddy gallery widget from cloud-produced Axiom artifacts."""
+"""Build the inline WorkBuddy widget HTML from verified Axiom artifacts in public_results/."""
 import json
 import pathlib
-import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / 'results'
+PUB = ROOT / 'public_results'
+OUT = ROOT / 'out'
+
+LOCAL_DIR = 'D:/67/axiom-forge/public_results'
+GH_BASE = 'https://raw.githubusercontent.com/hckerelauk-git/axiom-forge/main/public_results'
 
 
-def local_url(p: pathlib.Path) -> str:
-    return 'local-file://local/' + str(p).replace('\\', '/').replace(':', ':', 1)
-
-
-def gh_url(name: str) -> str:
-    return f'https://raw.githubusercontent.com/hckerelauk-git/axiom-forge/main/results/{name}'
-
-
-def build():
-    manifest = json.loads((OUT / 'manifest.json').read_text(encoding='utf-8'))
-    tier = json.loads((OUT / 'tier_report.json').read_text(encoding='utf-8'))
-    butterfly = {}
-    for tag in ('butterfly_1e-4', 'butterfly_1e-5'):
-        p = OUT / f'{tag}.json'
-        if p.exists():
-            butterfly[tag] = json.loads(p.read_text(encoding='utf-8'))
-
-    galleries = {
-        'box_0': ('黑曜黄金圣殿', 'Mandelbox 有符号距离场 · 软阴影 + 环境光遮蔽 + 菲涅尔金属反射', '1100×700'),
-        'box_1': ('星云水晶神殿', '介质色散与折射路径追踪 · 多次反弹采样', '1100×700'),
-        'box_2': ('无尽折叠回廊', '高迭代分形折叠 + 深景透视 · 8 倍空间重复', '1100×700'),
-        'box_3': ('霜银大教堂', '低最小半径折叠 · 冰蓝虹彩高光', '1100×700'),
-        'mandel_0': ('海马谷超深分形', 'Mandelbrot 平滑逃逸 + 轨道陷阱着色', '1100×700'),
-        'mandel_1': ('十倍边缘微雕', '深度放大 166,667 倍 · 2,400 次逃逸迭代', '1100×700'),
-        'mandel_2': ('象谷星云螺旋', '螺旋枝晶结构 · 距离场浮雕光影', '1100×700'),
-        'mag_0': ('磁力摆混沌相图 · 相位 I', '三磁极牛顿盆地边界 · 微小初值差异决定命运', '900×560'),
-        'mag_1': ('磁力摆混沌相图 · 相位 II', '旋转磁极后的分形吸引域重构', '900×560'),
-        'mag_2': ('磁力摆混沌相图 · 相位 III', '高能量边界处的混沌丝状纠缠', '900×560'),
+def make_item(key, title, desc, size):
+    meta_file = PUB / f'{key}.json'
+    ms = None
+    if meta_file.exists():
+        try:
+            ms = json.loads(meta_file.read_text(encoding='utf-8')).get('ms')
+        except Exception:
+            pass
+    return {
+        'key': key, 'title': title, 'desc': desc, 'size': size,
+        'src': f'local-file://local/{LOCAL_DIR}/{key}.png',
+        'gh': f'{GH_BASE}/{key}.png', 'ms': ms
     }
-    items = []
-    for key, (title, desc, size) in galleries.items():
-        if key not in manifest.get('images', {}):
-            continue
-        png_name = key + '.png'
-        lp = OUT / png_name
-        ms = manifest['images'][key].get('ms', None)
-        items.append({
-            'key': key, 'title': title, 'desc': desc, 'size': size,
-            'src': local_url(lp), 'gh': gh_url(png_name), 'ms': ms
-        })
+
+
+def main():
+    galleries = [
+        make_item('box_0', '金铜色 Mandelbox 雕塑', 'Mandelbox 距离估计 · 金属反射、软阴影与光遮蔽', '1200×760'),
+        make_item('box_1', '紫晶色 Mandelbox 雕塑', 'Mandelbox 距离估计 · 冷色调材质与多次反射', '1200×760'),
+        make_item('box_2', '正面视角 Mandelbox', 'Mandelbox 距离估计 · 正面折叠嵌套结构', '1200×760'),
+        make_item('box_3', '翡翠色 Mandelbox 雕塑', 'Mandelbox 距离估计 · 侧向视角与绿色材质', '1200×760'),
+        make_item('mandel_0', '曼德博集合 · 海马谷附近', '平滑逃逸时间着色与轨道陷阱光晕', '1200×760'),
+        make_item('mandel_1', '曼德博集合 · 深部边界放大', '深度放大 166,667 倍 · 2,400 次迭代上限', '1200×760'),
+        make_item('mandel_2', '曼德博集合 · 象谷枝晶', '螺旋枝晶区域 · 平滑色带渲染', '1200×760'),
+        make_item('mag_0', '磁力摆吸引域 · 角度 0.00', '三个磁极吸引下的摆运动归宿分布', '900×560'),
+        make_item('mag_1', '磁力摆吸引域 · 角度 0.35', '磁极旋转后的吸引域分布', '900×560'),
+        make_item('mag_2', '磁力摆吸引域 · 角度 0.70', '进一步旋转后的吸引域分布', '900×560'),
+    ]
+    # Only include images that exist on disk
+    galleries = [g for g in galleries if (PUB / f"{g['key']}.png").exists()]
 
     orbit = []
     for i in range(8):
-        lp = OUT / f'orbit_{i}.png'
-        if lp.exists():
-            orbit.append({'src': local_url(lp), 'gh': gh_url(f'orbit_{i}.png')})
+        p = PUB / f'orbit_{i}.png'
+        if p.exists():
+            item = make_item(f'orbit_{i}', f'圣殿 360° · 视角 {i+1}', '纯 Axiom 路径追踪旋转帧', '800×500')
+            orbit.append(item)
+
+    butterfly = {}
+    for tag in ('butterfly_1e-4', 'butterfly_1e-5', 'butterfly_1e-6'):
+        p = PUB / f'{tag}.json'
+        if p.exists():
+            butterfly[tag] = json.loads(p.read_text(encoding='utf-8'))
+
+    tiers = {}
+    tf = PUB / 'tier_report.json'
+    if tf.exists():
+        tiers = json.loads(tf.read_text(encoding='utf-8'))
 
     payload = {
-        'galleries': items,
+        'galleries': galleries,
         'orbit': orbit,
         'butterfly': butterfly,
-        'tiers': tier,
+        'butterfly_poster': {
+            'src': f'local-file://local/{LOCAL_DIR}/butterfly_poster_1e-4.png',
+            'gh': f'{GH_BASE}/butterfly_poster_1e-4.png',
+        },
+        'tiers': tiers,
+        'pr_url': 'https://github.com/terr1es/ACVM/pull/1',
     }
     data_json = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
-
     template = (ROOT / 'tools' / 'widget_template.html').read_text(encoding='utf-8')
     widget = template.replace('__DATA_JSON__', data_json)
-    dest = ROOT / 'out' / 'widget.html'
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(exist_ok=True)
+    dest = OUT / 'widget.html'
     dest.write_text(widget, encoding='utf-8')
-    print(f'Wrote {dest} ({len(widget)} bytes, {len(items)} stills, {len(orbit)} orbit frames)')
+    print(f'Wrote {dest}: {len(widget)} chars, {len(galleries)} stills, {len(orbit)} orbit frames, {len(butterfly)} butterfly datasets.')
 
 
 if __name__ == '__main__':
-    build()
+    main()

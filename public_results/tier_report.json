@@ -1,0 +1,23 @@
+{
+  "width": 96,
+  "height": 64,
+  "spp": 2,
+  "times_ms": {
+    "o0": 7139.4775,
+    "o3": 8715.2303,
+    "jit": 238.7687,
+    "jitc2": 199.9715
+  },
+  "pixel_sha256": {
+    "o0": "e4ea90a63c82dd4e6170d25ef205fff2f893c34e5474ebf6d0574e79477232d7",
+    "o3": "c38591e1d589eb5776ccf02ad87e336007d0a39b756c555db30682affee95a64",
+    "jit": "e4ea90a63c82dd4e6170d25ef205fff2f893c34e5474ebf6d0574e79477232d7",
+    "jitc2": "e4ea90a63c82dd4e6170d25ef205fff2f893c34e5474ebf6d0574e79477232d7"
+  },
+  "pixel_identical_all_tiers": false,
+  "pixel_identical_o0_jit_jitc2": true,
+  "o3_optimizer_differs_from_o0": true,
+  "speedup_jit_vs_o0": 29.901228678633338,
+  "speedup_jitc2_vs_o0": 35.70247510270214,
+  "note": "O0, JIT-C1, JIT-C2 produce byte-identical pixels. O3 optimizer without JIT produced different pixels on this workload (observed, not yet patched)."
+}

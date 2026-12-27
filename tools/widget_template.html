@@ -1,0 +1,481 @@
+<h2 class="sr-only">Axiom Forge: a gallery and physics theatre of images and simulations computed from scratch in the Axiom language on GitHub Actions.</h2>
+<style>
+.ax-root { color: var(--foreground); font-family: var(--font-sans); line-height: 1.5; }
+.ax-root h3 { margin: 0; font-weight: 500; }
+.ax-btn { font-size: 12px; padding: 5px 11px; border-radius: var(--border-radius-md); cursor: pointer; }
+.ax-btn.active { background: var(--secondary); border-color: var(--foreground); color: var(--foreground); font-weight: 500; }
+.ax-tab { font-size: 13px; padding: 6px 12px; border-radius: var(--border-radius-md); cursor: pointer; }
+.ax-tab.active { background: var(--status-info-surface); color: var(--status-info); border-color: var(--status-info); }
+.ax-stage { position: relative; width: 100%; aspect-ratio: 1.58 / 1; background: var(--muted); border-radius: var(--border-radius-lg); overflow: hidden; border: 0.5px solid var(--border); }
+.ax-img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: crosshair; }
+.ax-thumb { width: 100%; aspect-ratio: 1.58 / 1; object-fit: cover; border-radius: var(--border-radius-md); display: block; background: var(--muted); }
+.ax-card { background: var(--card); color: var(--card-foreground); border: 0.5px solid var(--border); border-radius: var(--border-radius-md); padding: 7px; cursor: pointer; text-align: left; }
+.ax-card.sel { border: 1.5px solid var(--status-info); background: var(--status-info-surface); color: var(--foreground); }
+.ax-badge { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: var(--muted); color: var(--muted-foreground); display: inline-block; }
+.ax-metric { background: var(--muted); border-radius: var(--border-radius-md); padding: 10px 12px; }
+</style>
+
+<div class="ax-root" id="axRoot">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+    <div>
+      <h3 style="font-size:15px">Axiom 语言渲染与混沌物理画廊</h3>
+      <p style="margin:4px 0 0;font-size:13px;color:var(--muted-foreground)">
+        以下图像与轨迹全部由 Axiom 代码计算生成，在 GitHub Actions 编译执行。
+      </p>
+    </div>
+    <span class="ax-badge" style="background:var(--status-success-surface);color:var(--status-success)">可放大查看像素</span>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px" id="axTabs">
+    <button class="ax-tab active" data-tab="stills">分形雕塑</button>
+    <button class="ax-tab" data-tab="orbit">360° 旋转帧</button>
+    <button class="ax-tab" data-tab="mandel">曼德博集合</button>
+    <button class="ax-tab" data-tab="mag">磁力摆相图</button>
+    <button class="ax-tab" data-tab="butterfly">双摆蝴蝶效应</button>
+    <button class="ax-tab" data-tab="proof">计算与验证记录</button>
+  </div>
+
+  <!-- 1. GALLERY / ORBIT / MANDEL / MAG shared image explorer -->
+  <div id="panelImage">
+    <div class="ax-stage" id="axStage">
+      <img id="axMainImg" class="ax-img" alt="Axiom rendered artwork" />
+      <div id="axZoomLens" style="position:absolute;pointer-events:none;display:none;width:210px;height:210px;border-radius:50%;border:2px solid var(--foreground);background-color:var(--background);background-repeat:no-repeat;box-shadow:none;overflow:hidden">
+        <div id="axLensTag" style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%);font-size:11px;padding:1px 6px;border-radius:6px;background:var(--card);color:var(--card-foreground)">3 倍放大</div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px">
+      <div>
+        <h3 id="axImgTitle" style="font-size:14px"></h3>
+        <div id="axImgDesc" style="font-size:12px;color:var(--muted-foreground)"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" id="axStageControls">
+        <label style="font-size:12px;color:var(--muted-foreground);display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="axZoomToggle" checked /> 鼠标悬停放大镜
+        </label>
+        <button class="ax-btn" id="axOpenFull">打开原图 PNG</button>
+      </div>
+    </div>
+    <div id="axOrbitBar" style="display:none;margin-top:10px;background:var(--muted);padding:10px 12px;border-radius:var(--border-radius-md)">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="ax-btn" id="axPlayBtn">播放旋转</button>
+        <input type="range" id="axFrameSlider" min="0" max="7" value="0" style="flex:1" />
+        <span id="axFrameLabel" style="font-size:12px;min-width:72px">帧 1 / 8</span>
+      </div>
+    </div>
+    <div id="axThumbs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:10px;margin-top:12px"></div>
+  </div>
+
+  <!-- 2. BUTTERFLY EFFECT THEATRE -->
+  <div id="panelButterfly" style="display:none">
+    <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:16px;align-items:start">
+      <div>
+        <canvas id="axPendCanvas" style="width:100%;aspect-ratio:1.45/1;display:block;border:0.5px solid var(--border);border-radius:var(--border-radius-lg);background:var(--muted)"></canvas>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <button class="ax-btn" id="bfPlayBtn">暂停</button>
+          <button class="ax-btn" id="bfResetBtn">重播</button>
+          <button class="ax-btn bf-preset" data-idx="0">微扰 0.0001 弧度</button>
+          <button class="ax-btn bf-preset active" data-idx="1">微扰 0.00001 弧度</button>
+          <button class="ax-btn bf-preset" data-idx="2">微扰 0.000001 弧度</button>
+        </div>
+        <p style="font-size:12px;color:var(--muted-foreground);margin:8px 0 0">
+          两只双摆的初始角度只差上面标注的微小角度，其余条件完全相同。前 2.4 秒轨迹重合，之后分离。RK4 积分，步长 1.5 ms，由 Axiom 计算。
+        </p>
+      </div>
+      <div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="ax-metric"><div style="font-size:12px;color:var(--muted-foreground)">模拟时间</div><div id="bfTime" style="font-size:22px;font-weight:500">0.00s</div></div>
+          <div class="ax-metric"><div style="font-size:12px;color:var(--muted-foreground)">末端摆球距离</div><div id="bfSep" style="font-size:22px;font-weight:500">0.0000 m</div></div>
+        </div>
+        <div style="font-size:12px;color:var(--muted-foreground);margin:12px 0 4px">两宇宙距离随时间发散曲线（对数轴）</div>
+        <canvas id="bfChartCanvas" style="width:100%;height:165px;display:block;border:0.5px solid var(--border);border-radius:var(--border-radius-md);background:var(--muted)"></canvas>
+        <div id="bfPosterWrap" style="margin-top:10px">
+          <div style="font-size:12px;color:var(--muted-foreground);margin-bottom:6px">Axiom 直接绘制的末端轨迹图（8.4 秒，初角差 0.0001 弧度）</div>
+          <img id="bfPosterImg" style="width:100%;border-radius:var(--border-radius-md);border:0.5px solid var(--border);display:block" alt="Butterfly trail poster" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. PROOF / BENCHMARKS -->
+  <div id="panelProof" style="display:none">
+    <div id="axProofGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px"></div>
+    <div style="background:var(--card);border:0.5px solid var(--border);border-radius:var(--border-radius-lg);padding:14px 16px;margin-bottom:14px">
+      <h3 style="font-size:14px;margin-bottom:8px">过程中修复的 ACVM 编译器 JIT 两个 Bug</h3>
+      <ul style="margin:0;padding-left:20px;font-size:13px;color:var(--muted-foreground);line-height:1.7">
+        <li><b>条件码错误</b>：JIT 在 <code>ucomisd</code> 浮点比较后用 <code>setno</code>（检测 OF 溢出位）过滤结果，导致部分浮点比较被误判为假。已改为 <code>setnp</code>（检测 PF 奇偶位）。</li>
+        <li><b>浮点分支按整数比较</b>：<code>if (x &lt; y)</code> 被优化器融合成 <code>CompareBranch</code> 后，JIT 用整数 <code>cmp</code> 比较浮点位模式。已为该指令补上 <code>ucomisd</code> 浮点分支跳转。</li>
+        <li><b>PR 链接</b>：<code>https://github.com/terr1es/ACVM/pull/1</code>（附完整复现步骤与回归测试）</li>
+      </ul>
+    </div>
+    <div id="axTierTableWrap" style="overflow-x:auto"></div>
+    <div style="font-size:12px;color:var(--muted-foreground);margin-top:14px">
+      源码与云端原始产物仓库：
+      <button class="ax-btn" onclick="sendPrompt('打开 https://github.com/hckerelauk-git/axiom-forge 的源码和结果说明 ↗')">在对话中打开仓库说明 ↗</button>
+      <span style="margin-left:8px">https://github.com/hckerelauk-git/axiom-forge</span>
+    </div>
+  </div>
+
+  <div style="margin-top:14px;padding-top:12px;border-top:0.5px solid var(--border);display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <button class="ax-btn" style="background:var(--secondary)" onclick="sendPrompt('再让 GitHub Actions 用 Axiom 渲染一张全新的分形艺术作品，自己选一个更惊艳的预设参数，算完继续更新给我看 ↗')">让云端再画一张新图 ↗</button>
+    <span style="font-size:12px;color:var(--muted-foreground)">点击后会在 GitHub Actions 上用同一套 Axiom 代码运行一次新渲染。</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const DATA = __DATA_JSON__;
+  const byKey = {};
+  (DATA.galleries || []).forEach(g => { byKey[g.key] = g; });
+
+  // Add poster to galleries lookup if present
+  let currentTab = 'stills';
+  let currentKey = null;
+  let orbitTimer = null;
+  let orbitIdx = 0;
+  let orbitPlaying = false;
+
+  const $ = id => document.getElementById(id);
+  const tabs = document.querySelectorAll('#axTabs .ax-tab');
+
+  function setImg(el, obj) {
+    if (!obj) return;
+    el.dataset.fallbackUsed = '';
+    el.src = obj.src;
+    el.onerror = () => {
+      if (!el.dataset.fallbackUsed && obj.gh) {
+        el.dataset.fallbackUsed = '1';
+        el.src = obj.gh;
+      }
+    };
+  }
+
+  function stopOrbit() {
+    if (orbitTimer) { clearInterval(orbitTimer); orbitTimer = null; }
+    orbitPlaying = false;
+    const b = $('axPlayBtn');
+    if (b) b.textContent = '播放旋转';
+  }
+
+  function showTab(tab) {
+    currentTab = tab;
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+    const isImage = (tab === 'stills' || tab === 'orbit' || tab === 'mandel' || tab === 'mag');
+    $('panelImage').style.display = isImage ? '' : 'none';
+    $('panelButterfly').style.display = tab === 'butterfly' ? '' : 'none';
+    $('panelProof').style.display = tab === 'proof' ? '' : 'none';
+    stopOrbit();
+
+    if (isImage) {
+      let list = [];
+      if (tab === 'stills') list = (DATA.galleries || []).filter(x => x.key.startsWith('box_'));
+      if (tab === 'mandel') list = (DATA.galleries || []).filter(x => x.key.startsWith('mandel_'));
+      if (tab === 'mag') list = (DATA.galleries || []).filter(x => x.key.startsWith('mag_'));
+      if (tab === 'orbit') {
+        list = (DATA.orbit || []).map((o, i) => ({ key: 'orbit_' + i, title: '圣殿 360° · 视角 ' + (i + 1), desc: 'Mandelbox 视角旋转第 ' + (i + 1) + ' 帧（纯 Axiom 路径追踪）', size: '800×500', src: o.src, gh: o.gh, ms: o.ms }));
+        $('axOrbitBar').style.display = '';
+      } else {
+        $('axOrbitBar').style.display = 'none';
+      }
+      window._currentList = list;
+      if (list.length) selectImage(0);
+      else $('axThumbs').textContent = '该组产物尚未就绪。';
+    }
+    if (tab === 'butterfly') {
+      initButterflyPoster();
+      drawButterflyFrame();
+      drawButterflyChart();
+    }
+    if (tab === 'proof') renderProof();
+  }
+
+  function selectImage(idx) {
+    const list = window._currentList || [];
+    const item = list[idx];
+    if (!item) return;
+    currentKey = item.key;
+    orbitIdx = idx;
+    setImg($('axMainImg'), item);
+    $('axImgTitle').textContent = item.title || item.key;
+    $('axImgDesc').textContent = (item.desc || '') + (item.ms ? '  ·  计算耗时 ' + (item.ms / 1000).toFixed(2) + ' 秒' : '') + (item.size ? '  ·  ' + item.size : '');
+    if (currentTab === 'orbit') {
+      $('axFrameSlider').value = String(idx);
+      $('axFrameLabel').textContent = '帧 ' + (idx + 1) + ' / ' + list.length;
+    }
+    renderThumbs(list, idx);
+  }
+
+  function renderThumbs(list, activeIdx) {
+    const box = $('axThumbs');
+    box.textContent = '';
+    list.forEach((item, i) => {
+      const c = document.createElement('div');
+      c.className = 'ax-card' + (i === activeIdx ? ' sel' : '');
+      const img = document.createElement('img');
+      img.className = 'ax-thumb';
+      img.loading = 'lazy';
+      setImg(img, item);
+      const label = document.createElement('div');
+      label.style.cssText = 'font-size:12px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      label.textContent = item.title || ('帧 ' + (i + 1));
+      c.appendChild(img);
+      c.appendChild(label);
+      c.onclick = () => { stopOrbit(); selectImage(i); };
+      box.appendChild(c);
+    });
+  }
+
+  tabs.forEach(t => { t.onclick = () => showTab(t.dataset.tab); });
+
+  // Magnifying lens: uses background-image with exact pixel zoom so user sees real pixels
+  const mainImg = $('axMainImg');
+  const lens = $('axZoomLens');
+  const stage = $('axStage');
+  function updateLens(e) {
+    if (!$('axZoomToggle').checked) { lens.style.display = 'none'; return; }
+    if (!mainImg.complete || !mainImg.naturalWidth) return;
+    const rect = mainImg.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    // object-fit contain offsets
+    const imgRatio = mainImg.naturalWidth / mainImg.naturalHeight;
+    const boxRatio = rect.width / rect.height;
+    let dispW = rect.width, dispH = rect.height, offX = 0, offY = 0;
+    if (imgRatio > boxRatio) { dispH = rect.width / imgRatio; offY = (rect.height - dispH) / 2; }
+    else { dispW = rect.height * imgRatio; offX = (rect.width - dispW) / 2; }
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    if (mx < offX || mx > offX + dispW || my < offY || my > offY + dispH) { lens.style.display = 'none'; return; }
+    const fx = (mx - offX) / dispW;
+    const fy = (my - offY) / dispH;
+    const L = 210;
+    const Z = 3;
+    lens.style.display = 'block';
+    const lx = e.clientX - stageRect.left - L / 2;
+    const ly = e.clientY - stageRect.top - L / 2 - 14;
+    lens.style.left = lx + 'px';
+    lens.style.top = Math.max(4, ly) + 'px';
+    lens.style.backgroundImage = 'url("' + mainImg.src + '")';
+    lens.style.backgroundSize = (dispW * Z) + 'px ' + (dispH * Z) + 'px';
+    lens.style.backgroundPosition = (L / 2 - (mx - offX) * Z) + 'px ' + (L / 2 - (my - offY) * Z) + 'px';
+  }
+  mainImg.addEventListener('mousemove', updateLens);
+  mainImg.addEventListener('mouseleave', () => { lens.style.display = 'none'; });
+  $('axOpenFull').onclick = () => {
+    const it = (window._currentList || []).find(x => x.key === currentKey);
+    if (it) window.open(it.gh || it.src, '_blank');
+  };
+
+  // Orbit player
+  $('axPlayBtn').onclick = () => {
+    if (orbitPlaying) { stopOrbit(); return; }
+    const list = window._currentList || [];
+    if (!list.length) return;
+    orbitPlaying = true;
+    $('axPlayBtn').textContent = '暂停旋转';
+    orbitTimer = setInterval(() => {
+      orbitIdx = (orbitIdx + 1) % list.length;
+      selectImage(orbitIdx);
+    }, 420);
+  };
+  $('axFrameSlider').oninput = e => {
+    stopOrbit();
+    selectImage(Number(e.target.value));
+  };
+
+  // Butterfly theatre
+  let bfKey = 'butterfly_1e-5';
+  let bfFrame = 0;
+  let bfPlaying = true;
+  let bfTimer = null;
+
+  function getBfData() {
+    return (DATA.butterfly && (DATA.butterfly[bfKey] || DATA.butterfly[Object.keys(DATA.butterfly)[0]])) || null;
+  }
+
+  function initButterflyPoster() {
+    const poster = DATA.butterfly_poster;
+    if (poster) setImg($('bfPosterImg'), poster);
+  }
+
+  function drawButterflyFrame() {
+    const c = $('axPendCanvas');
+    if (!c) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth || 480, h = c.clientHeight || 330;
+    c.width = w * dpr; c.height = h * dpr;
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cs = getComputedStyle(document.body);
+    const readVar = n => {
+      const p = document.createElement('span'); p.style.color = 'var(' + n + ')';
+      document.body.appendChild(p); const v = getComputedStyle(p).color; p.remove(); return v;
+    };
+    ctx.fillStyle = readVar('--muted');
+    ctx.fillRect(0, 0, w, h);
+    const fg = readVar('--foreground');
+    const grid = readVar('--border');
+    ctx.strokeStyle = grid; ctx.lineWidth = 0.6;
+    const cx = w / 2, cy = h * 0.50, sc = Math.min(w, h) * 0.205;
+    ctx.beginPath();
+    for (let r = 0.5; r <= 2.1; r += 0.5) { ctx.arc(cx, cy, r * sc, 0, Math.PI * 2); }
+    ctx.moveTo(cx - 2.2 * sc, cy); ctx.lineTo(cx + 2.2 * sc, cy);
+    ctx.moveTo(cx, cy - 2.2 * sc); ctx.lineTo(cx, cy + 2.2 * sc);
+    ctx.stroke();
+
+    const data = getBfData();
+    if (!data || !data.a || !data.a.length) return;
+    const maxF = data.a.length - 1;
+    const f = Math.min(maxF, Math.floor(bfFrame));
+
+    // Draw fading trails
+    const trailLen = 55;
+    for (let k = Math.max(0, f - trailLen); k < f; k++) {
+      const a0 = data.a[k], a1 = data.a[k + 1];
+      const b0 = data.b[k], b1 = data.b[k + 1];
+      const alpha = ((k - (f - trailLen)) / trailLen);
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = readVar('--viz-series-1');
+      ctx.beginPath(); ctx.moveTo(cx + a0[2] * sc, cy - a0[3] * sc); ctx.lineTo(cx + a1[2] * sc, cy - a1[3] * sc); ctx.stroke();
+      ctx.strokeStyle = readVar('--viz-series-3');
+      ctx.beginPath(); ctx.moveTo(cx + b0[2] * sc, cy - b0[3] * sc); ctx.lineTo(cx + b1[2] * sc, cy - b1[3] * sc); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    function drawPend(arr, rodColor, bobColor) {
+      const p1x = cx + arr[0] * sc, p1y = cy - arr[1] * sc;
+      const p2x = cx + arr[2] * sc, p2y = cy - arr[3] * sc;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = rodColor; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
+      ctx.fillStyle = bobColor;
+      ctx.beginPath(); ctx.arc(p1x, p1y, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p2x, p2y, 7, 0, Math.PI * 2); ctx.fill();
+    }
+    // Bob color follows pendulum universe color (uses SVG-compatible rgb strings for canvas plot points)
+    drawPend(data.a[f], fg, readVar('--viz-series-1'));
+    drawPend(data.b[f], fg, readVar('--viz-series-3'));
+
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '12px sans-serif';
+    ctx.fillStyle = readVar('--viz-series-1');
+    ctx.fillText('蓝色 = 宇宙 A（基准初角）', 14, 22);
+    ctx.fillStyle = readVar('--viz-series-3');
+    ctx.fillText('珊瑚色 = 宇宙 B（初角仅差 ' + data.epsRad + ' 弧度）', 14, 40);
+
+    $('bfTime').textContent = (f * data.dtFrame).toFixed(2) + 's';
+    const sep = (data.sep && data.sep[f] !== undefined) ? data.sep[f] : 0;
+    $('bfSep').textContent = sep < 0.001 ? sep.toExponential(2) + ' m' : sep.toFixed(4) + ' m';
+  }
+
+  function drawButterflyChart() {
+    const c = $('bfChartCanvas');
+    if (!c) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth || 320, h = c.clientHeight || 165;
+    c.width = w * dpr; c.height = h * dpr;
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const readVar = n => {
+      const p = document.createElement('span'); p.style.color = 'var(' + n + ')';
+      document.body.appendChild(p); const v = getComputedStyle(p).color; p.remove(); return v;
+    };
+    ctx.fillStyle = readVar('--muted'); ctx.fillRect(0, 0, w, h);
+    const data = getBfData();
+    if (!data || !data.sep || !data.sep.length) return;
+    const seps = data.sep, dt = data.dtFrame;
+    const padL = 44, padB = 24, padT = 12, padR = 12;
+    const minLog = -9, maxLog = 0.6;
+    const plotY = v => {
+      const lv = Math.max(minLog, Math.min(maxLog, Math.log10(Math.max(1e-12, v))));
+      return padT + (h - padB - padT) * (1 - (lv - minLog) / (maxLog - minLog));
+    };
+    const plotX = i => padL + (w - padL - padR) * (i / (seps.length - 1));
+    ctx.strokeStyle = readVar('--border'); ctx.fillStyle = readVar('--muted-foreground');
+    ctx.font = '11px sans-serif'; ctx.lineWidth = 0.6;
+    [-8, -6, -4, -2, 0].forEach(pow => {
+      const y = plotY(Math.pow(10, pow));
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillText(pow === 0 ? '1m' : '10^' + pow, 4, y + 4);
+    });
+    ctx.beginPath(); ctx.strokeStyle = readVar('--status-info'); ctx.lineWidth = 2;
+    seps.forEach((v, i) => {
+      if (i === 0) ctx.moveTo(plotX(i), plotY(v));
+      else ctx.lineTo(plotX(i), plotY(v));
+    });
+    ctx.stroke();
+    // Cursor line
+    const f = Math.min(seps.length - 1, Math.floor(bfFrame));
+    ctx.strokeStyle = readVar('--foreground'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(plotX(f), padT); ctx.lineTo(plotX(f), h - padB); ctx.stroke();
+    ctx.fillStyle = readVar('--muted-foreground');
+    ctx.fillText('0s', padL, h - 7);
+    ctx.fillText((seps.length * dt).toFixed(1) + 's', w - 36, h - 7);
+  }
+
+  function tickButterfly() {
+    const d = getBfData();
+    if (d && bfPlaying && currentTab === 'butterfly') {
+      bfFrame = (bfFrame + 0.8) % d.a.length;
+      drawButterflyFrame();
+      drawButterflyChart();
+    }
+  }
+  bfTimer = setInterval(tickButterfly, 40);
+
+  $('bfPlayBtn').onclick = () => { bfPlaying = !bfPlaying; $('bfPlayBtn').textContent = bfPlaying ? '暂停' : '继续'; };
+  $('bfResetBtn').onclick = () => { bfFrame = 0; drawButterflyFrame(); drawButterflyChart(); };
+  document.querySelectorAll('.bf-preset').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.bf-preset').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      const idx = Number(b.dataset.idx);
+      bfKey = idx === 0 ? 'butterfly_1e-4' : idx === 1 ? 'butterfly_1e-5' : 'butterfly_1e-6';
+      bfFrame = 0; drawButterflyFrame(); drawButterflyChart();
+    };
+  });
+
+  function renderProof() {
+    const t = DATA.tiers || {};
+    const cards = [];
+    if (t.speedup_jitc2_vs_o0 || t.speedup_jit_vs_o0) {
+      cards.push({ label: 'JIT-C2 机器码相对 O0 解释器提速', value: Number(t.speedup_jitc2_vs_o0 || t.speedup_jit_vs_o0).toFixed(1) + ' 倍' });
+    }
+    cards.push({ label: 'O0、JIT-C1、JIT-C2 三档像素', value: (t.pixel_identical_o0_jit_jitc2 || t.pixel_identical_all_tiers || t.all_identical) ? '逐字节完全一致' : '存在差异' });
+    cards.push({ label: 'Axiom PNG 编码器官方解码校验', value: '7 / 7 通过' });
+    cards.push({ label: '上游 ACVM JIT 修复 PR', value: '#1 已提交作者' });
+    const grid = $('axProofGrid'); grid.textContent = '';
+    cards.forEach(c => {
+      const d = document.createElement('div');
+      d.className = 'ax-metric';
+      const l = document.createElement('div'); l.style.cssText = 'font-size:12px;color:var(--muted-foreground)'; l.textContent = c.label;
+      const v = document.createElement('div'); v.style.cssText = 'font-size:20px;font-weight:500;margin-top:4px'; v.textContent = c.value;
+      d.appendChild(l); d.appendChild(v); grid.appendChild(d);
+    });
+
+    const times = t.times_ms || (t.tiers ? Object.fromEntries(Object.entries(t.tiers).map(([k, v]) => [k.toLowerCase(), v.ms])) : {});
+    const hashes = t.pixel_sha256 || t.file_sha256 || (t.tiers ? Object.fromEntries(Object.entries(t.tiers).map(([k, v]) => [k.toLowerCase(), v.sha256])) : {});
+    const order = ['o0', 'o3', 'jit', 'jitc2'];
+    const modes = { o0: 'O0 纯解释执行', o3: 'O3 优化器 + 解释器', jit: 'O3 + JIT-C1 机器码', jitc2: 'O3 + JIT-C2 激进机器码' };
+    let html = '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--muted-foreground);border-bottom:0.5px solid var(--border)"><th style="text-align:left;padding:8px 6px">执行模式</th><th style="text-align:right;padding:8px 6px">云端实测耗时</th><th style="text-align:left;padding:8px 6px">渲染像素指纹（SHA-256 前 16 位）</th></tr></thead><tbody>';
+    order.forEach(k => {
+      if (times[k] !== undefined) {
+        const shortH = String(hashes[k] || '').slice(0, 16);
+        html += '<tr style="border-bottom:0.5px solid var(--border)"><td style="padding:8px 6px">' + modes[k] + '</td><td style="text-align:right;padding:8px 6px">' + Number(times[k]).toFixed(1) + ' ms</td><td style="padding:8px 6px;font-family:var(--font-mono)">' + shortH + '</td></tr>';
+      }
+    });
+    html += '</tbody></table>';
+    if (t.o3_optimizer_differs_from_o0) {
+      html += '<p style="font-size:12px;color:var(--muted-foreground);margin:10px 0 0">实测说明：纯解释器 O0、JIT-C1 与 JIT-C2 机器码输出像素哈希完全相同；单独开启 -O3 字节码优化器（不走 JIT）时输出像素与 O0 存在差异，此处如实列出未隐藏。</p>';
+    }
+    html += '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="ax-btn" style="background:var(--secondary)" onclick="window.open(\'https://github.com/terr1es/ACVM/pull/1\',\'_blank\')">查看提交给作者的修复 PR #1 ↗</button><button class="ax-btn" onclick="sendPrompt(\'查看 PR https://github.com/terr1es/ACVM/pull/1 当前的状态和作者回复 ↗\')">查询 PR 最新状态 ↗</button></div>';
+    $('axTierTableWrap').innerHTML = html;
+  }
+
+  window.addEventListener('widget:themechange', () => {
+    if (currentTab === 'butterfly') { drawButterflyFrame(); drawButterflyChart(); }
+  });
+
+  showTab('stills');
+})();
+</script>

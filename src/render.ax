@@ -113,7 +113,7 @@ function main():void {
         renderButterflyPoster(outDir + "/butterfly_poster_1e-4", 0.0001);
         renderButterflyPoster(outDir + "/butterfly_poster_1e-6", 0.000001);
     } else if (mode == "bench") {
-        runTierBench(outDir + "/" + argAt(2), 420, 280, 4);
+        runTierBench(outDir + "/" + argAt(2), 96, 64, 2);
     }
     eof: pass;
 }

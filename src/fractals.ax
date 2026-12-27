@@ -79,13 +79,13 @@ function magneticRow(int row):void {
         int winner = 0 - 1;
         int steps = 0;
         double accTrap = 0.0;
-        while (steps < 340) {
-            double fx = (0.0 - 0.28) * bx - 1.35 * vx;
-            double fy = (0.0 - 0.28) * by - 1.35 * vy;
+        while (steps < 520) {
+            double fx = (0.0 - 0.16) * bx - 0.22 * vx;
+            double fy = (0.0 - 0.16) * by - 0.22 * vy;
             double dx = m0x - bx; double dy = m0y - by;
-            double r2 = dx * dx + dy * dy + 0.035;
+            double r2 = dx * dx + dy * dy + 0.02;
             double invR = 1.0 / fsqrt(r2);
-            double f = 1.35 * invR / r2;
+            double f = 2.4 * invR / r2;
             fx += f * dx; fy += f * dy;
 
             dx = m1x - bx; dy = m1y - by;
@@ -100,30 +100,33 @@ function magneticRow(int row):void {
             f = 1.35 * invR / r2;
             fx += f * dx; fy += f * dy;
 
-            vx += fx * 0.025;
-            vy += fy * 0.025;
-            bx += vx * 0.025;
-            by += vy * 0.025;
+            vx += fx * 0.03;
+            vy += fy * 0.03;
+            bx += vx * 0.03;
+            by += vy * 0.03;
             accTrap += dabs(bx * by) * 0.02;
             steps++;
-            if (steps > 40) {
+            if (steps > 90) {
                 double d0x = m0x - bx; double d0y = m0y - by;
                 double d1x = m1x - bx; double d1y = m1y - by;
                 double d2x = m2x - bx; double d2y = m2y - by;
-                if (d0x * d0x + d0y * d0y < 0.0015) { winner = 0; break; }
-                if (d1x * d1x + d1y * d1y < 0.0015) { winner = 1; break; }
-                if (d2x * d2x + d2y * d2y < 0.0015) { winner = 2; break; }
+                if (d0x * d0x + d0y * d0y < 0.0008) { winner = 0; break; }
+                if (d1x * d1x + d1y * d1y < 0.0008) { winner = 1; break; }
+                if (d2x * d2x + d2y * d2y < 0.0008) { winner = 2; break; }
             }
         }
-        double energy = 1.0 / (1.0 + 0.05 * (steps as double));
-        double w = accTrap * 0.2;
+        double energy = 1.0 / (1.0 + 0.018 * (steps as double));
+        double w = accTrap * 0.35;
         double rC = 0.08; double gC = 0.08; double bC = 0.12;
-        if (winner == 0) { rC = 1.0; gC = 0.22; bC = 0.32; }
-        if (winner == 1) { rC = 0.12; gC = 0.85; bC = 0.78; }
-        if (winner == 2) { rC = 0.95; gC = 0.72; bC = 0.12; }
-        rC = rC * (0.25 + 0.95 * energy) + 0.18 * fsin(w);
-        gC = gC * (0.25 + 0.95 * energy) + 0.12 * fcos(w);
-        bC = bC * (0.25 + 0.95 * energy) + 0.10 * fsin(w * 1.7);
+        if (winner == 0) { rC = 0.95; gC = 0.18; bC = 0.38; }
+        if (winner == 1) { rC = 0.08; gC = 0.78; bC = 0.92; }
+        if (winner == 2) { rC = 1.0; gC = 0.68; bC = 0.10; }
+        // Brighten fractal boundary ridges via steps energy concentration
+        double ridge = fpow(energy, 3.0);
+        rC = rC * (0.15 + 0.9 * energy) + ridge * 0.55;
+        gC = gC * (0.15 + 0.9 * energy) + ridge * 0.45;
+        bC = bC * (0.15 + 0.9 * energy) + ridge * 0.60;
+
         int idx = (row * gW + x) * 3;
         @(rgb + idx) = ((clamp01(rC) * 255.0) as int) as unsigned int8;
         @(rgb + idx + 1) = ((clamp01(gC) * 255.0) as int) as unsigned int8;

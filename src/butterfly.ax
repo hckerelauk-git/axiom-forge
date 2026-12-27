@@ -45,7 +45,7 @@ function rk4Step(ptr double s, double dt):void {
 function runButterfly(string outPath, double epsRad):void {
     removeFile(outPath);
     double dt = 0.0015;
-    int steps = 5600;
+    int steps = 6000;
     int stride = 6;
 
     appendTextFile(outPath, "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"a\":[");
@@ -75,19 +75,22 @@ function runButterfly(string outPath, double epsRad):void {
     }
 
     appendTextFile(outPath, "],\"sep\":[");
-    a[0] = 2.5307274153917776; a[1] = 0.0; a[2] = 0.17453292519943295; a[3] = 0.0;
-    b[0] = a[0] + epsRad; b[1] = 0.0; b[2] = a[2]; b[3] = 0.0;
+    double pa[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    double pb[4] = {2.5307274153917776 + epsRad, 0.0, 0.17453292519943295, 0.0};
     int idx = 0;
     for (int st = 0; st <= steps; st++) {
         if (st % stride == 0) {
             if (idx > 0) { appendTextFile(outPath, ","); }
-            double ddx = (fsin(a[0]) + fsin(a[2])) - (fsin(b[0]) + fsin(b[2]));
-            double ddy = ((0.0 - fcos(a[0])) - fcos(a[2])) - ((0.0 - fcos(b[0])) - fcos(b[2]));
-            appendTextFile(outPath, ftoa(fsqrt(ddx * ddx + ddy * ddy)));
+            double dx = (fsin(pa[0]) + fsin(pa[2])) - (fsin(pb[0]) + fsin(pb[2]));
+            double dy = ((0.0 - fcos(pa[0])) - fcos(pa[2])) - ((0.0 - fcos(pb[0])) - fcos(pb[2]));
+            double r2 = dx * dx + dy * dy;
+            double d = 0.0;
+            if (r2 > 1e-20) { d = fsqrt(r2); }
+            appendTextFile(outPath, ftoa(d));
             idx++;
         }
-        rk4Step(#a[0], dt);
-        rk4Step(#b[0], dt);
+        rk4Step(#pa[0], dt);
+        rk4Step(#pb[0], dt);
     }
     appendTextFile(outPath, "]}");
     eof: pass;

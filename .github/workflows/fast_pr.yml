@@ -1,0 +1,26 @@
+name: Fast PR Float Check
+on:
+  push:
+    branches:
+      - fast-pr-check
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build llvm-mingw and run jit_float_branch_check
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          git clone https://github.com/hckerelauk-git/ACVM.git acvm
+          cd acvm && git checkout fix/jit-float-comparisons
+          export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=ON
+          cmake --build build -j 4 --target acvm
+          python tools/count_lines.py --check
+          ctest --test-dir build --output-on-failure -R "jit_float_branch_check_jitdiff|jit_check_jitdiff|feature_check_jitdiff|ternary_check_jitdiff"

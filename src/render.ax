@@ -134,10 +134,11 @@ function fcos(double x):double {
 }
 
 function hash01(int a, int b, int c):double {
-    int h = (a * 374761393 + b * 668265263 + c * 1442695041) & 2147483647;
-    h = ((h ^ (h >> 13)) * 1274126177) & 2147483647;
+    int64 h = ((a as int64) * 374761393i64) ^ ((b as int64) * 668265263i64) ^ ((c as int64) * 1442695041i64);
+    h = h ^ (h >> 13);
+    h = h * 1274126177i64;
     h = h ^ (h >> 16);
-    return ((h & 65535) as double) * 0.0000152587890625;
+    return (((h >> 11) & 1048575i64) as double) * 0.00000095367431640625;
 }
 
 // Canonical Mandelbox Euclidean distance estimator (box fold, sphere fold, scale-rotate translate).

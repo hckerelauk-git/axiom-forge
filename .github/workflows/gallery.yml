@@ -1,0 +1,268 @@
+name: Axiom Forge Gallery
+
+on:
+  workflow_dispatch:
+    inputs:
+      quality:
+        description: 'Render quality scale (1 = standard, 2 = ultra)'
+        required: false
+        default: '1'
+      tasks:
+        description: 'Comma-separated task list or all'
+        required: false
+        default: 'all'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: axiom-forge-gallery
+  cancel-in-progress: false
+
+env:
+  ACVM_REF: 31b5614be42a320cd1af2a19126488d1c98a174e
+  LLVM_MINGW_VER: 20261215
+
+jobs:
+  prepare:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      ref_sha: ${{ steps.meta.outputs.ref_sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install llvm-mingw UCRT toolchain
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VER}/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          echo "LLVM_MINGW=$RUNNER_TEMP/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64" >> $GITHUB_ENV
+
+      - name: Clone ACVM, apply JIT float-compare patch and build
+        shell: bash
+        run: |
+          set -e
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm
+          git checkout $ACVM_REF
+          echo "=== Applying JIT float-compare fix (setno -> setnp on PF=0) ==="
+          git apply --stat ../patches/acvm-jit-float-compare.patch
+          git apply ../patches/acvm-jit-float-compare.patch
+          git diff --stat
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel
+          ls -la build/bin
+
+      - name: Selftest PNG encoder, cross-tier pixel identity and speedup benchmark
+        shell: bash
+        run: |
+          set -e
+          cp src/*.ax acvm/
+          cd acvm
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          ACVM="$(pwd)/build/bin/acvm.exe"
+          "$ACVM" check render.ax
+          echo "=== SELFTEST O0 ==="
+          "$ACVM" run selftest.ax -O0 2>&1 | tee ../selftest_o0.log
+          echo "=== SELFTEST JIT (with patch) ==="
+          "$ACVM" run selftest.ax -O3 --jit 2>&1 | tee ../selftest_jit.log
+
+          echo "=== Cross-tier benchmark: O0 vs O3 vs JIT-C1 vs JIT-C2 ==="
+          mkdir -p ../tiers
+          "$ACVM" run render.ax -O0 -- bench ../tiers o0 > ../tiers/o0.log 2>&1
+          "$ACVM" run render.ax -O3 -- bench ../tiers o3 > ../tiers/o3.log 2>&1
+          "$ACVM" run render.ax -O3 --jit --stats-jit -- bench ../tiers jit > ../tiers/jit.log 2>&1
+          "$ACVM" run render.ax -O3 --jit-c2 --stats -- bench ../tiers jitc2 > ../tiers/jitc2.log 2>&1
+          cat ../tiers/jit.log | tail -n 45
+
+          python - <<'PYEOF'
+          import json, pathlib, hashlib, re
+          base = pathlib.Path('../tiers')
+          hashes = {}
+          times = {}
+          for tag in ['o0', 'o3', 'jit', 'jitc2']:
+              png = (base / f'{tag}_bench.png').read_bytes()
+              # Compare raw decompressed pixel values rather than file bytes (encoder is deterministic)
+              import struct, zlib
+              W = struct.unpack('>I', png[16:20])[0]
+              H = struct.unpack('>I', png[20:24])[0]
+              pos = 8; idat = b''
+              while pos < len(png):
+                  ln = struct.unpack('>I', png[pos:pos+4])[0]
+                  typ = png[pos+4:pos+8]
+                  if typ == b'IDAT': idat += png[pos+8:pos+8+ln]
+                  pos += 12 + ln
+              raw = zlib.decompress(idat)
+              out = bytearray(W*H*3)
+              for y in range(H):
+                  for x in range(W*3):
+                      left = out[y*W*3+x-3] if x >= 3 else 0
+                      out[y*W*3+x] = (raw[y*(W*3+1)+1+x] + left) & 255
+              pixel_hash = hashlib.sha256(bytes(out)).hexdigest()
+              hashes[tag] = pixel_hash
+              times[tag] = json.loads((base / f'{tag}_bench.json').read_text())['ms']
+          # Also compare file sha256 (deterministic encoder)
+          file_hashes = {t: hashlib.sha256((base / f'{t}_bench.png').read_bytes()).hexdigest() for t in times}
+          all_px_equal = len(set(hashes.values())) == 1
+          report = {
+              'width': W, 'height': H, 'spp': 4,
+              'times_ms': times,
+              'pixel_sha256': hashes,
+              'file_sha256': file_hashes,
+              'pixel_identical_all_tiers': all_px_equal,
+              'file_identical_all_tiers': len(set(file_hashes.values())) == 1,
+              'speedup_jit_vs_o0': times['o0'] / max(times['jit'], 1e-9),
+              'speedup_jit_vs_o3': times['o3'] / max(times['jit'], 1e-9),
+          }
+          (pathlib.Path('../repo/tier_report.json')).write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if not all_px_equal:
+              raise SystemExit('Pixel mismatch across tiers even after patch!')
+          PYEOF
+
+      - name: Package portable toolchain for parallel matrix
+        shell: bash
+        run: |
+          mkdir -p tc/bin tc/share/acvm/stdlib tc/share/acvm/extralib
+          cp acvm/build/bin/acvm.exe tc/bin/
+          cp acvm/build/bin/*.dll tc/bin/
+          cp -r acvm/stdlib/* tc/share/acvm/stdlib/
+          cp -r acvm/extralib/* tc/share/acvm/extralib/
+          cp src/*.ax tc/
+          cp patches/acvm-jit-float-compare.patch tc/
+          ls -la tc/bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-toolchain
+          path: |
+            tc
+            tiers
+            tier_report.json
+            selftest_o0.log
+            selftest_jit.log
+
+  render:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        task:
+          - box_0
+          - box_1
+          - box_2
+          - box_3
+          - orbit_0
+          - orbit_1
+          - orbit_2
+          - orbit_3
+          - orbit_4
+          - orbit_5
+          - orbit_6
+          - orbit_7
+          - mandel_0
+          - mandel_1
+          - mandel_2
+          - mag_0
+          - mag_1
+          - mag_2
+          - butterfly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-toolchain
+          path: dl
+
+      - name: Render ${{ matrix.task }} in Axiom on GitHub cloud
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          export ACVM_STDLIB="$(pwd)/dl/tc/share/acvm/stdlib"
+          export ACVM_EXTRALIB="$(pwd)/dl/tc/share/acvm/extralib"
+          ACVM="$(pwd)/dl/tc/bin/acvm.exe"
+          SRC="$(pwd)/dl/tc/render.ax"
+          t="${{ matrix.task }}"
+          case $t in
+            box_0) "$ACVM" run "$SRC" -O3 --jit -- box out 0 1200 760 16 ;;
+            box_1) "$ACVM" run "$SRC" -O3 --jit -- box out 1 1200 760 14 ;;
+            box_2) "$ACVM" run "$SRC" -O3 --jit -- box out 2 1200 760 14 ;;
+            box_3) "$ACVM" run "$SRC" -O3 --jit -- box out 3 1200 760 16 ;;
+            orbit_*)
+              idx="${t#orbit_}"
+              preset=$((idx + 4))
+              "$ACVM" run "$SRC" -O3 --jit -- box out "$preset" 800 500 6
+              mv "out/box_${preset}.png" "out/orbit_${idx}.png"
+              mv "out/box_${preset}.json" "out/orbit_${idx}.json"
+              ;;
+            mandel_0) "$ACVM" run "$SRC" -O3 --jit -- mandel 0 1200 760 ;;
+            mandel_1) "$ACVM" run "$SRC" -O3 --jit -- mandel 1 1200 760 ;;
+            mandel_2) "$ACVM" run "$SRC" -O3 --jit -- mandel 2 1200 760 ;;
+            mag_0) "$ACVM" run "$SRC" -O3 --jit -- mag 0 ;;
+            mag_1) "$ACVM" run "$SRC" -O3 --jit -- mag 1 ;;
+            mag_2) "$ACVM" run "$SRC" -O3 --jit -- mag 2 ;;
+            butterfly)
+              "$ACVM" run "$SRC" -O3 --jit -- butterfly out
+              "$ACVM" run "$SRC" -O3 --jit -- mandel 0 mandel_butterfly_dir || true
+              ;;
+          esac
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: art-${{ matrix.task }}
+          path: out/
+
+  publish:
+    needs: [prepare, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: art-*
+          merge-multiple: true
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-toolchain
+          path: tc_dl
+
+      - name: Build manifest and commit results to main
+        run: |
+          set -e
+          mkdir -p results
+          cp out/* results/ || true
+          cp tc_dl/tier_report.json results/tier_report.json
+          cp tc_dl/selftest_jit.log results/selftest_jit.log || true
+          python3 - <<'PY'
+          import json, pathlib, hashlib
+          out = pathlib.Path('results')
+          manifest = {'images': {}, 'meta': {}}
+          for p in sorted(out.glob('*.png')):
+              b = p.read_bytes()
+              manifest['images'][p.stem] = {'file': p.name, 'bytes': len(b), 'sha256': hashlib.sha256(b).hexdigest()}
+          for p in sorted(out.glob('*.json')):
+              if p.name.startswith('butterfly_'):
+                  continue
+              try:
+                  manifest['images'].setdefault(p.stem, {}).update(json.loads(p.read_text()))
+              except Exception:
+                  pass
+          (out / 'manifest.json').write_text(json.dumps(manifest, indent=2))
+          print('Manifest images:', list(manifest['images'].keys()))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add results/
+          if ! git diff --cached --quiet; then
+            git commit -m "Render gallery assets in Axiom on GitHub Actions"
+            git push origin HEAD:main
+          fi

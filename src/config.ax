@@ -1,0 +1,143 @@
+// Shared mutable scene parameters (written once on main thread before parallelFor).
+union FBits {
+    double f;
+    int64 i;
+};
+
+double gScale = 0.0 - 1.95;
+double gMinR = 0.6;
+double gCosA = 1.0;
+double gSinA = 0.0;
+double gCosB = 1.0;
+double gSinB = 0.0;
+double gRotA = 0.55;
+double gRotB = 0.25;
+double gCamX = 0.2;
+double gCamY = 0.0 - 1.5;
+double gCamZ = 4.7;
+double gLookX = 0.0;
+double gLookY = 0.0;
+double gLookZ = 0.0;
+double gHue = 0.04;
+double gFov = 1.15;
+int gGlass = 0;
+int gIterations = 10;
+int gMaxSteps = 115;
+int gW = 960;
+int gH = 600;
+int gSPP = 8;
+ptr unsigned int8 gOutBuf = null;
+
+double gCenterX = 0.0 - 0.743643887037151;
+double gCenterY = 0.13182590420533;
+double gSpan = 0.0025;
+int gFractalIter = 900;
+
+// Axiom requires default-argument-free explicit params; simple matrix functions:
+function dabs(double x):double {
+    if (x < 0.0) { return 0.0 - x; }
+    return x;
+}
+
+function dmin(double a, double b):double {
+    if (a < b) { return a; }
+    return b;
+}
+
+function dmax(double a, double b):double {
+    if (a > b) { return a; }
+    return b;
+}
+
+function fsqrt(double x):double {
+    if (x <= 1e-30) { return 0.0; }
+    double g = x;
+    if (x > 4.0) {
+        FBits fb = {0};
+        fb.f = x;
+        fb.i = (fb.i >> 1) + 0x1FF8000000000000;
+        g = fb.f;
+    }
+    for (int i = 0; i < 5; i++) {
+        g = 0.5 * (g + x / g);
+    }
+    return g;
+}
+
+function fln(double x):double {
+    FBits fb = {0};
+    fb.f = x;
+    int e = (((fb.i >> 52) & 2047) - 1023) as int;
+    fb.i = (fb.i & 0x000FFFFFFFFFFFFF) | 0x3FF0000000000000;
+    double m = fb.f;
+    if (m > 1.41421356) { m = m * 0.5; e += 1; }
+    double z = (m - 1.0) / (m + 1.0);
+    double z2 = z * z;
+    double s = 0.06666666666666667;
+    s = 0.07692307692307693 + z2 * s;
+    s = 0.09090909090909091 + z2 * s;
+    s = 0.1111111111111111 + z2 * s;
+    s = 0.14285714285714285 + z2 * s;
+    s = 0.2 + z2 * s;
+    s = 0.3333333333333333 + z2 * s;
+    s = 1.0 + z2 * s;
+    return 2.0 * z * s + (e as double) * 0.6931471805599453;
+}
+
+function fexp(double x):double {
+    if (x > 18.0) { x = 18.0; }
+    if (x < 0.0 - 18.0) { x = 0.0 - 18.0; }
+    double n = x * 1.4426950408889634;
+    int k = n as int;
+    if ((k as double) > n) { k -= 1; }
+    double r = x - (k as double) * 0.6931471805599453;
+    double s = 0.0000002755731922398589;
+    s = 0.000002755731922398589 + r * s;
+    s = 0.000024801587301587304 + r * s;
+    s = 0.0001984126984126984 + r * s;
+    s = 0.001388888888888889 + r * s;
+    s = 0.008333333333333333 + r * s;
+    s = 0.041666666666666664 + r * s;
+    s = 0.16666666666666666 + r * s;
+    s = 0.5 + r * s;
+    s = 1.0 + r * s;
+    s = 1.0 + r * s;
+    FBits fb = {0};
+    fb.i = (((k + 1023) as int64) & 2047) << 52;
+    return s * fb.f;
+}
+
+function fpow(double x, double y):double {
+    if (x <= 0.0) { return 0.0; }
+    return fexp(y * fln(x));
+}
+
+function clamp01(double x):double {
+    if (x < 0.0) { return 0.0; }
+    if (x > 1.0) { return 1.0; }
+    return x;
+}
+
+function fsin(double x):double {
+    double pi = 3.141592653589793;
+    double twoPi = 6.283185307179586;
+    int turns = (x / twoPi) as int;
+    x = x - (turns as double) * twoPi;
+    if (x > pi) { x = x - twoPi; }
+    if (x < 0.0 - pi) { x = x + twoPi; }
+    double x2 = x * x;
+    double s = 1.0 - x2 * (0.16666666666666666 - x2 * (0.008333333333333333 - x2 * (0.0001984126984126984 - x2 * (0.000002755731922398589 - x2 * (0.000000025087355712987173 - x2 * 0.0000000002755731922398589)))));
+    return x * s;
+}
+
+function fcos(double x):double {
+    return fsin(x + 1.5707963267948966);
+}
+
+function hash01(int a, int b, int c):double {
+    int64 h = ((a as int64) & 65535i64) * 374761i64 + ((b as int64) & 65535i64) * 668265i64 + ((c as int64) & 65535i64) * 144269i64;
+    h = (h ^ (h >> 11)) & 1048575i64;
+    h = (h * 48271i64) & 1048575i64;
+    h = (h ^ (h >> 7)) & 1048575i64;
+    return (h as double) * 0.00000095367431640625;
+}

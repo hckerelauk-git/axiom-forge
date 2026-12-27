@@ -25,16 +25,30 @@ jobs:
           export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
           cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
           cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel
-      - name: Run isolation matrix
+      - name: Apply JIT float compare patch and verify math + render 4 previews
         shell: bash
         run: |
-          cp repo/src/*.ax acvm/
+          cp repo/patches/acvm-jit-float-compare.patch acvm/
           cd acvm
+          git apply acvm-jit-float-compare.patch
           export PATH="$LLVM_MINGW/bin:$PATH"
+          cmake --build build -j 4 --target acvm
+          cp repo/src/*.ax ./
           ACVM="$(pwd)/build/bin/acvm.exe"
-          echo "=== O0 ==="
-          "$ACVM" run isolate.ax -O0 2>&1
-          echo "=== O3 NO JIT ==="
-          "$ACVM" run isolate.ax -O3 2>&1
-          echo "=== O3 JIT ==="
-          "$ACVM" run isolate.ax -O3 --jit --stats-jit 2>&1
+          echo "=== PROBE AFTER PATCH ==="
+          "$ACVM" run probe_sin.ax -O3 --jit --stats-jit 2>&1 | head -n 16
+          echo "=== ISOLATE JIT AFTER PATCH ==="
+          "$ACVM" run isolate.ax -O3 --jit 2>&1 | tail -n 16
+          mkdir -p patched_preview
+          for v in 0 1 2 3; do
+            echo "=== BOX $v ==="
+            "$ACVM" run render.ax -O3 --jit --stats-jit -- box patched_preview "$v" 480 320 4 > box_$v.log 2>&1 || { cat box_$v.log; exit 1; }
+            grep -E "ms|tracePixel|boxDE|jit:" box_$v.log | tail -n 6 || true
+          done
+          echo "=== BUTTERFLY ==="
+          "$ACVM" run render.ax -O3 --jit -- butterfly patched_preview
+          ls -la patched_preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patched-previews
+          path: acvm/patched_preview/

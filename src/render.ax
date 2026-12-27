@@ -1,680 +1,74 @@
+import ("config.ax");
+import ("geom.ax");
+import ("fractals.ax");
+import ("butterfly.ax");
 import ("pngio.ax");
-import (time);
 import (io);
+import (time);
 
-union FBits {
-    double f;
-    int64 i;
-};
-
-// ── Scene globals: written once on main thread before parallelFor, read-only in workers ──
-double gScale = 0.0 - 1.95;
-double gMinR = 0.6;
-double gCosA = 1.0;
-double gSinA = 0.0;
-double gCosB = 1.0;
-double gSinB = 0.0;
-double gRotA = 0.55;
-double gRotB = 0.25;
-double gCamX = 0.2;
-double gCamY = 0.0 - 1.5;
-double gCamZ = 4.7;
-double gLookX = 0.0;
-double gLookY = 0.0;
-double gLookZ = 0.0;
-double gHue = 0.04;
-double gFov = 1.15;
-int gGlass = 0;
-int gIterations = 10;
-int gMaxSteps = 115;
-int gW = 960;
-int gH = 600;
-int gSPP = 8;
-ptr unsigned int8 gOutBuf = null;
-
-function dabs(double x):double {
-    if (x < 0.0) { return 0.0 - x; }
-    return x;
-}
-
-function dmin(double a, double b):double {
-    if (a < b) { return a; }
-    return b;
-}
-
-function dmax(double a, double b):double {
-    if (a > b) { return a; }
-    return b;
-}
-
-// Newton-Raphson square root using IEEE-754 exponent bisection (pure arithmetic, JIT native).
-function fsqrt(double x):double {
-    if (x <= 1e-30) { return 0.0; }
-    double g = x;
-    if (x > 4.0) {
-        FBits fb = {0};
-        fb.f = x;
-        fb.i = (fb.i >> 1) + 0x1FF8000000000000;
-        g = fb.f;
+function applyBoxPreset(int presetId):void {
+    if (presetId == 0) {
+        gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
+        gRotA = 0.55; gRotB = 0.25;
+        gCamX = 0.2; gCamY = 0.0 - 1.5; gCamZ = 4.7;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.15; gHue = 0.04; gGlass = 0; gMaxSteps = 115;
+    } else if (presetId == 1) {
+        gScale = 0.0 - 2.1; gMinR = 0.52; gIterations = 11;
+        gRotA = 0.95; gRotB = 0.0 - 0.28;
+        gCamX = 1.2; gCamY = 0.0 - 1.2; gCamZ = 4.9;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.12; gHue = 0.22; gGlass = 1; gMaxSteps = 115;
+    } else if (presetId == 2) {
+        gScale = 0.0 - 1.75; gMinR = 0.5; gIterations = 13;
+        gRotA = 0.0; gRotB = 0.0;
+        gCamX = 0.15; gCamY = 0.0 - 0.12; gCamZ = 4.8;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.38; gHue = 0.05; gGlass = 0; gMaxSteps = 150;
+    } else if (presetId == 3) {
+        gScale = 0.0 - 1.85; gMinR = 0.48; gIterations = 11;
+        gRotA = 0.0 - 0.55; gRotB = 0.58;
+        gCamX = 2.6; gCamY = 0.0 - 0.8; gCamZ = 4.6;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.18; gHue = 0.35; gGlass = 2; gMaxSteps = 120;
+    } else {
+        int k = presetId - 4;
+        double ang = (k as double) * 0.7853981633974483;
+        gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
+        gRotA = 0.55 + ang; gRotB = 0.25 + 0.08 * fsin(ang * 2.0);
+        gCamX = 0.2; gCamY = 0.0 - 1.5; gCamZ = 4.7;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.15; gHue = 0.04; gGlass = 0; gMaxSteps = 105;
     }
-    for (int i = 0; i < 5; i++) {
-        g = 0.5 * (g + x / g);
-    }
-    return g;
-}
-
-function fln(double x):double {
-    FBits fb = {0};
-    fb.f = x;
-    int e = (((fb.i >> 52) & 2047) - 1023) as int;
-    fb.i = (fb.i & 0x000FFFFFFFFFFFFF) | 0x3FF0000000000000;
-    double m = fb.f;
-    if (m > 1.41421356) { m = m * 0.5; e += 1; }
-    double z = (m - 1.0) / (m + 1.0);
-    double z2 = z * z;
-    double s = 0.06666666666666667;
-    s = 0.07692307692307693 + z2 * s;
-    s = 0.09090909090909091 + z2 * s;
-    s = 0.1111111111111111 + z2 * s;
-    s = 0.14285714285714285 + z2 * s;
-    s = 0.2 + z2 * s;
-    s = 0.3333333333333333 + z2 * s;
-    s = 1.0 + z2 * s;
-    return 2.0 * z * s + (e as double) * 0.6931471805599453;
-}
-
-function fexp(double x):double {
-    if (x > 18.0) { x = 18.0; }
-    if (x < 0.0 - 18.0) { x = 0.0 - 18.0; }
-    double n = x * 1.4426950408889634;
-    int k = n as int;
-    if ((k as double) > n) { k -= 1; }
-    double r = x - (k as double) * 0.6931471805599453;
-    double s = 0.0000002755731922398589;
-    s = 0.000002755731922398589 + r * s;
-    s = 0.000024801587301587304 + r * s;
-    s = 0.0001984126984126984 + r * s;
-    s = 0.001388888888888889 + r * s;
-    s = 0.008333333333333333 + r * s;
-    s = 0.041666666666666664 + r * s;
-    s = 0.16666666666666666 + r * s;
-    s = 0.5 + r * s;
-    s = 1.0 + r * s;
-    s = 1.0 + r * s;
-    FBits fb = {0};
-    fb.i = (((k + 1023) as int64) & 2047) << 52;
-    return s * fb.f;
-}
-
-function fpow(double x, double y):double {
-    if (x <= 0.0) { return 0.0; }
-    return fexp(y * fln(x));
-}
-
-function clamp01(double x):double {
-    if (x < 0.0) { return 0.0; }
-    if (x > 1.0) { return 1.0; }
-    return x;
-}
-
-function fsin(double x):double {
-    double pi = 3.141592653589793;
-    double twoPi = 6.283185307179586;
-    int turns = (x / twoPi) as int;
-    x = x - (turns as double) * twoPi;
-    if (x > pi) { x = x - twoPi; }
-    if (x < 0.0 - pi) { x = x + twoPi; }
-    double x2 = x * x;
-    double s = 1.0 - x2 * (0.16666666666666666 - x2 * (0.008333333333333333 - x2 * (0.0001984126984126984 - x2 * (0.000002755731922398589 - x2 * (0.000000025087355712987173 - x2 * 0.0000000002755731922398589)))));
-    return x * s;
-}
-
-function fcos(double x):double {
-    return fsin(x + 1.5707963267948966);
-}
-
-function hash01(int a, int b, int c):double {
-    int64 h = ((a as int64) & 65535i64) * 374761i64 + ((b as int64) & 65535i64) * 668265i64 + ((c as int64) & 65535i64) * 144269i64;
-    h = (h ^ (h >> 11)) & 1048575i64;
-    h = (h * 48271i64) & 1048575i64;
-    h = (h ^ (h >> 7)) & 1048575i64;
-    return (h as double) * 0.00000095367431640625;
-}
-
-// Canonical Mandelbox Euclidean distance estimator (box fold, sphere fold, scale-rotate translate).
-function boxDE(double px, double py, double pz, ptr double info):double {
-    double x = px;
-    double y = py;
-    double z = pz;
-    double dr = 1.0;
-    double minR2 = gMinR * gMinR;
-    double scale = gScale;
-    double absScale = dabs(scale);
-    double trap = 1e9;
-    int i = 0;
-    while (i < gIterations) {
-        if (x > 1.0) { x = 2.0 - x; } else if (x < 0.0 - 1.0) { x = 0.0 - 2.0 - x; }
-        if (y > 1.0) { y = 2.0 - y; } else if (y < 0.0 - 1.0) { y = 0.0 - 2.0 - y; }
-        if (z > 1.0) { z = 2.0 - z; } else if (z < 0.0 - 1.0) { z = 0.0 - 2.0 - z; }
-        double r2 = x * x + y * y + z * z;
-        if (r2 < minR2) {
-            double k = 1.0 / minR2;
-            x *= k; y *= k; z *= k; dr *= k;
-        } else if (r2 < 1.0) {
-            double k = 1.0 / r2;
-            x *= k; y *= k; z *= k; dr *= k;
-        }
-        x = x * scale + px;
-        y = y * scale + py;
-        z = z * scale + pz;
-        dr = dr * absScale + 1.0;
-        double rr = x * x + y * y + z * z;
-        if (rr < trap) { trap = rr; }
-        i++;
-    }
-    double dist = fsqrt(x * x + y * y + z * z) / dabs(dr) * 0.75;
-    info[0] = fsqrt(trap);
-    info[1] = trap;
-    return dist;
-}
-
-function sceneDE(double px, double py, double pz, ptr double info):double {
-    double x1 = px * gCosA + pz * gSinA;
-    double z1 = (0.0 - px) * gSinA + pz * gCosA;
-    double x2 = x1 * gCosB - py * gSinB;
-    double y2 = x1 * gSinB + py * gCosB;
-    return boxDE(x2, y2, z1, info);
-}
-
-function normalize3(ptr double v):void {
-    double l = fsqrt(@(v) * @(v) + @(v + 1) * @(v + 1) + @(v + 2) * @(v + 2)) + 1e-30;
-    double inv = 1.0 / l;
-    @(v) = @(v) * inv;
-    @(v + 1) = @(v + 1) * inv;
-    @(v + 2) = @(v + 2) * inv;
+    gCosA = fcos(gRotA);
+    gSinA = fsin(gRotA);
+    gCosB = fcos(gRotB);
+    gSinB = fsin(gRotB);
     eof: pass;
 }
 
-function calcNormal(double x, double y, double z, ptr double n):void {
-    double eps = 0.0014;
-    double s1[4] = {0.0, 0.0, 0.0, 0.0};
-    double s2[4] = {0.0, 0.0, 0.0, 0.0};
-    sceneDE(x + eps, y - eps, z - eps, #s1[0]);
-    sceneDE(x - eps, y + eps, z + eps, #s2[0]);
-    double a = s1[0] - s2[0];
-    sceneDE(x - eps, y - eps, z + eps, #s1[0]);
-    sceneDE(x + eps, y + eps, z - eps, #s2[0]);
-    double b = s1[0] - s2[0];
-    sceneDE(x - eps, y + eps, z - eps, #s1[0]);
-    sceneDE(x + eps, y - eps, z + eps, #s2[0]);
-    double c = s1[0] - s2[0];
-    sceneDE(x + eps, y + eps, z + eps, #s1[0]);
-    sceneDE(x - eps, y - eps, z - eps, #s2[0]);
-    double d = s1[0] - s2[0];
-    @(n) = a - b - c + d;
-    @(n + 1) = (0.0 - a) - b + c + d;
-    @(n + 2) = (0.0 - a) + b - c + d;
-    normalize3(n);
-    eof: pass;
-}
-
-function softShadow(double ox, double oy, double oz, double lx, double ly, double lz):double {
-    double t = 0.015;
-    double res = 1.0;
-    double info[4] = {0.0, 0.0, 0.0, 0.0};
-    for (int i = 0; i < 28; i++) {
-        double d = sceneDE(ox + lx * t, oy + ly * t, oz + lz * t, #info[0]);
-        if (d < 0.0005) { return 0.06; }
-        double s = 10.0 * d / t;
-        if (s < res) { res = s; }
-        t += dmax(d, 0.006);
-        if (t > 9.0) { break; }
-    }
-    return clamp01(res);
-}
-
-function calcAO(double x, double y, double z, double nx, double ny, double nz):double {
-    double occ = 0.0;
-    double sca = 1.0;
-    double info[4] = {0.0, 0.0, 0.0, 0.0};
-    for (int i = 1; i <= 3; i++) {
-        double hr = 0.045 * (i as double);
-        double d = sceneDE(x + nx * hr, y + ny * hr, z + nz * hr, #info[0]);
-        occ += (hr - d) * sca;
-        sca *= 0.62;
-    }
-    double ao = 1.0 - 3.6 * occ;
-    return dmax(0.12, dmin(1.0, ao));
-}
-
-function background(double dx, double dy, double dz, ptr double bg):void {
-    double gx = dx - 0.25;
-    double gy = dy - 0.32;
-    double glow = fexp((0.0 - 5.0) * (gx * gx + gy * gy));
-    double horiz = dmax(0.0, 0.2 - dabs(dy));
-    bg[0] = 0.005 + 0.075 * glow + 0.018 * horiz;
-    bg[1] = 0.007 + 0.042 * glow + 0.022 * horiz;
-    bg[2] = 0.016 + 0.028 * glow + 0.042 * horiz;
-    eof: pass;
-}
-
-function tracePixel(int px, int py, int W, int H, int spp, ptr unsigned int8 rgb):void {
-    double accR = 0.0;
-    double accG = 0.0;
-    double accB = 0.0;
-    double aspect = (W as double) / (H as double);
-
-    double fdir[3] = {gLookX - gCamX, gLookY - gCamY, gLookZ - gCamZ};
-    normalize3(#fdir[0]);
-    double fx = fdir[0]; double fy = fdir[1]; double fz = fdir[2];
-
-    double rvec[3] = {0.0 - fz, 0.0, fx};
-    normalize3(#rvec[0]);
-    double rx = rvec[0]; double ry = rvec[1]; double rz = rvec[2];
-
-    double uvec[3] = {(0.0 - rz) * fy, rz * fx - rx * fz, rx * fy};
-    normalize3(#uvec[0]);
-    double ux = uvec[0]; double uy = uvec[1]; double uz = uvec[2];
-
-    double lkx[3] = {0.55, 0.78, 0.42};
-    normalize3(#lkx[0]);
-    double lrx[3] = {0.0 - 0.72, 0.38, 0.0 - 0.62};
-    normalize3(#lrx[0]);
-    double lfx[3] = {0.1, 0.2, 0.97};
-    normalize3(#lfx[0]);
-
-    double lkxv = lkx[0]; double lkyv = lkx[1]; double lkz = lkx[2];
-    double lrxv = lrx[0]; double lryv = lrx[1]; double lrz = lrx[2];
-    double lfxv = lfx[0]; double lfyv = lfx[1]; double lfz = lfx[2];
-
-    double info[4] = {0.0, 0.0, 0.0, 0.0};
-    double norm[4] = {0.0, 0.0, 0.0, 0.0};
-    double bg[4] = {0.0, 0.0, 0.0, 0.0};
-
-    for (int s = 0; s < spp; s++) {
-        double jx = 0.5;
-        double jy = 0.5;
-        if (s > 0) {
-            jx = hash01(px * 7 + s, py * 13, s + 1);
-            jy = hash01(py * 11 + s, px * 17, s + 5);
-        }
-        double u = ((px as double) + jx) / (W as double) * 2.0 - 1.0;
-        double v = 1.0 - ((py as double) + jy) / (H as double) * 2.0;
-        u = u * aspect * gFov;
-        v = v * gFov;
-        double dvec[3] = {fx + rx * u + ux * v, fy + ry * u + uy * v, fz + rz * u + uz * v};
-        normalize3(#dvec[0]);
-        double dx = dvec[0]; double dy = dvec[1]; double dz = dvec[2];
-
-        double ox = gCamX; double oy = gCamY; double oz = gCamZ;
-        double rAcc = 0.0; double gAcc = 0.0; double bAcc = 0.0;
-        double tR = 1.0; double tG = 1.0; double tB = 1.0;
-
-        for (int b = 0; b < 3; b++) {
-            double t = 0.0;
-            bool hit = false;
-            for (int step = 0; step < gMaxSteps; step++) {
-                double d = sceneDE(ox + dx * t, oy + dy * t, oz + dz * t, #info[0]);
-                if (d < 0.0007 * (1.0 + t * 0.35)) { hit = true; break; }
-                t += d * 0.88;
-                if (t > 30.0) { break; }
-            }
-
-            if (!hit) {
-                background(dx, dy, dz, #bg[0]);
-                rAcc += tR * bg[0];
-                gAcc += tG * bg[1];
-                bAcc += tB * bg[2];
-                break;
-            }
-
-            double hx = ox + dx * t;
-            double hy = oy + dy * t;
-            double hz = oz + dz * t;
-            calcNormal(hx, hy, hz, #norm[0]);
-            double nx = norm[0]; double ny = norm[1]; double nz = norm[2];
-            double ndv = (0.0 - nx * dx) - ny * dy - nz * dz;
-            if (ndv < 0.0) { ndv = 0.0; }
-            double oneMinus = 1.0 - ndv;
-            double fres = 0.04 + 0.96 * fpow(oneMinus, 5.0);
-            double ao = calcAO(hx, hy, hz, nx, ny, nz);
-            double sh = softShadow(hx + nx * 0.004, hy + ny * 0.004, hz + nz * 0.004, lkxv, lkyv, lkz);
-
-            double ndlKey = dmax(0.0, nx * lkxv + ny * lkyv + nz * lkz);
-            double ndlRim = dmax(0.0, nx * lrxv + ny * lryv + nz * lrz);
-            double ndlFill = dmax(0.0, nx * lfxv + ny * lfyv + nz * lfz);
-
-            double hv[3] = {lkxv - dx, lkyv - dy, lkz - dz};
-            normalize3(#hv[0]);
-            double ndh = dmax(0.0, nx * hv[0] + ny * hv[1] + nz * hv[2]);
-            double spec = fpow(ndh, 36.0) * sh;
-
-            double trap = info[0];
-            double ph = trap * 0.85 + gHue;
-            double cr = 0.5 + 0.5 * fcos(6.28318 * ph);
-            double cg = 0.5 + 0.5 * fcos(6.28318 * (ph + 0.08));
-            double cb = 0.5 + 0.5 * fcos(6.28318 * (ph + 0.17));
-
-            double baseR = 0.06 + 0.94 * cr;
-            double baseG = 0.05 + 0.72 * cg;
-            double baseB = 0.04 + 0.45 * cb;
-            if (gGlass == 1) {
-                baseR = 0.12 + 0.78 * cg;
-                baseG = 0.25 + 0.75 * cb;
-                baseB = 0.45 + 0.55 * cr;
-            } else if (gGlass == 2) {
-                baseR = 0.08 + 0.35 * cr;
-                baseG = 0.35 + 0.65 * cg;
-                baseB = 0.22 + 0.5 * cb;
-            }
-
-            double sR = baseR * (0.06 + 1.45 * ndlKey * sh + 0.22 * ndlFill) * ao + spec * 0.85 + 0.30 * ndlRim * baseG * ao;
-            double sG = baseG * (0.07 + 1.25 * ndlKey * sh + 0.25 * ndlFill) * ao + spec * 0.76 + 0.42 * ndlRim * ao;
-            double sB = baseB * (0.08 + 1.05 * ndlKey * sh + 0.35 * ndlFill) * ao + spec * 0.62 + 0.85 * ndlRim * ao;
-
-            rAcc += tR * sR;
-            gAcc += tG * sG;
-            bAcc += tB * sB;
-
-            double refl = 0.10 + 0.42 * fres;
-            tR *= refl * (0.5 + 0.5 * baseR);
-            tG *= refl * (0.5 + 0.5 * baseG);
-            tB *= refl * (0.5 + 0.5 * baseB);
-
-            double dotdn = 2.0 * (dx * nx + dy * ny + dz * nz);
-            double rv[3] = {dx - dotdn * nx, dy - dotdn * ny, dz - dotdn * nz};
-            normalize3(#rv[0]);
-            ox = hx + nx * 0.004; oy = hy + ny * 0.004; oz = hz + nz * 0.004;
-            dx = rv[0]; dy = rv[1]; dz = rv[2];
-            if (tR + tG + tB < 0.025) { break; }
-        }
-
-        double mr = rAcc; double mg = gAcc; double mb = bAcc;
-        mr = (mr * (2.51 * mr + 0.03)) / (mr * (2.43 * mr + 0.59) + 0.14);
-        mg = (mg * (2.51 * mg + 0.03)) / (mg * (2.43 * mg + 0.59) + 0.14);
-        mb = (mb * (2.51 * mb + 0.03)) / (mb * (2.43 * mb + 0.59) + 0.14);
-        accR += fpow(clamp01(mr), 0.45454545454545453);
-        accG += fpow(clamp01(mg), 0.45454545454545453);
-        accB += fpow(clamp01(mb), 0.45454545454545453);
-    }
-
-    double invS = 1.0 / (spp as double);
-    int idx = (py * W + px) * 3;
-    int r8 = (accR * invS * 255.0 + 0.5) as int;
-    int g8 = (accG * invS * 255.0 + 0.5) as int;
-    int b8 = (accB * invS * 255.0 + 0.5) as int;
-    if (r8 > 255) { r8 = 255; }
-    if (g8 > 255) { g8 = 255; }
-    if (b8 > 255) { b8 = 255; }
-    if (r8 < 0) { r8 = 0; }
-    if (g8 < 0) { g8 = 0; }
-    if (b8 < 0) { b8 = 0; }
-    rgb[idx] = r8 as unsigned int8;
-    rgb[idx + 1] = g8 as unsigned int8;
-    rgb[idx + 2] = b8 as unsigned int8;
-    eof: pass;
-}
-
-function private boxRowWorker(int row):int {
-    ptr unsigned int8 rgb = gOutBuf;
-    for (int x = 0; x < gW; x++) {
-        tracePixel(x, row, gW, gH, gSPP, rgb);
-    }
-    return 0;
-    eof: pass;
-}
-
-function mandelRow(int row):void {
-    ptr unsigned int8 rgb = gOutBuf;
-    double invH = 1.0 / (gH as double);
-    for (int x = 0; x < gW; x++) {
-        double cx = gCenterX + (((x as double) / (gW as double) - 0.5) * (gW as double) * invH) * gSpan;
-        double cy = gCenterY + ((0.5 - (row as double) * invH)) * gSpan;
-        double zx = 0.0; double zy = 0.0;
-        int i = 0;
-        double r2 = 0.0;
-        double minD = 1e9;
-        while (i < gFractalIter) {
-            double x2 = zx * zx;
-            double y2 = zy * zy;
-            zy = 2.0 * zx * zy + cy;
-            zx = x2 - y2 + cx;
-            r2 = zx * zx + zy * zy;
-            double distOrbit = dabs(r2 - 1.0);
-            if (distOrbit < minD) { minD = distOrbit; }
-            if (r2 > 256.0) { break; }
-            i++;
-        }
-        int idx = (row * gW + x) * 3;
-        double rC = 0.0; double gC = 0.0; double bC = 0.0;
-        if (i < gFractalIter) {
-            double nu = (i as double) + 1.0 - fln(0.5 * fln(r2) / 0.69314718) / 0.69314718;
-            double t = nu * 0.022;
-            double band = 0.5 + 0.5 * fsin(t * 6.2831853);
-            double s1 = fsin(t * 3.14159 + 0.4);
-            double s2 = fcos(t * 4.7 + 1.1);
-            rC = 0.5 + 0.5 * s1;
-            gC = 0.5 + 0.5 * fsin(t * 3.14159 + 2.5);
-            bC = 0.5 + 0.5 * s2;
-            // Lighting from distance-estimate slope for 3D relief look
-            double slope = fsqrt(minD) * 14.0;
-            double shade = 1.0 / (1.0 + slope * slope * 0.06);
-            rC *= (0.35 + 0.95 * shade) * (0.4 + 0.6 * band);
-            gC *= (0.35 + 0.95 * shade) * (0.4 + 0.6 * band);
-            bC *= (0.35 + 0.95 * shade);
-        } else {
-            // Interior: filaments glow via last orbit trap
-            double glow = 1.0 / (1.0 + 35.0 * fsqrt(minD));
-            rC = 0.04 + 0.55 * glow;
-            gC = 0.03 + 0.20 * glow;
-            bC = 0.10 + 0.40 * glow;
-        }
-        rC = clamp01(rC); gC = clamp01(gC); bC = clamp01(bC);
-        rC = fpow(rC, 1.0 / 1.8);
-        gC = fpow(gC, 1.0 / 1.8);
-        bC = fpow(bC, 1.0 / 1.8);
-        @(rgb + idx) = ((rC * 255.0) as int) as unsigned int8;
-        @(rgb + idx + 1) = ((gC * 255.0) as int) as unsigned int8;
-        @(rgb + idx + 2) = ((bC * 255.0) as int) as unsigned int8;
-    }
-    eof: pass;
-}
-
-function private mandelRowWorker(int row):int {
-    mandelRow(row);
-    return 0;
-    eof: pass;
-}
-
-// ── Magnetic pendulum fractal (Newton basin boundaries of 3 hidden magnets + field twist) ──
-function magneticRow(int row):void {
-    ptr unsigned int8 rgb = gOutBuf;
-    for (int x = 0; x < gW; x++) {
-        double px = ((x as double) / (gW as double) - 0.5) * 3.6;
-        double py = (0.5 - (row as double) / (gH as double)) * 2.4;
-        double bx = px; double by = py;
-        double vx = 0.0; double vy = 0.0;
-        int winner = -1;
-        int steps = 0;
-        double accTrap = 0.0;
-        while (steps < 360) {
-            double fx = 0.0 - 0.28 * bx - 1.35 * vx;
-            double fy = 0.0 - 0.28 * by - 1.35 * vy;
-            for (int m = 0; m < 3; m++) {
-                double ang = (m as double) * 2.0943951023931953 + gRotA;
-                double mx = 1.05 * fcos(ang);
-                double my = 1.05 * fsin(ang);
-                double dx = mx - bx; double dy = my - by;
-                double r2 = dx * dx + dy * dy + 0.035;
-                double invR = 1.0 / fsqrt(r2);
-                double f = 1.35 * invR / r2;
-                fx += f * dx; fy += f * dy;
-            }
-            vx += fx * 0.025;
-            vy += fy * 0.025;
-            bx += vx * 0.025;
-            by += vy * 0.025;
-            accTrap += dabs(bx * by) * 0.02;
-            steps++;
-            if (steps > 40) {
-                for (int m = 0; m < 3; m++) {
-                    double ang = (m as double) * 2.0943951023931953 + gRotA;
-                    double dx = 1.05 * fcos(ang) - bx;
-                    double dy = 1.05 * fsin(ang) - by;
-                    if (dx * dx + dy * dy < 0.0015) {
-                        winner = m;
-                        break;
-                    }
-                }
-                if (winner >= 0) { break; }
-            }
-        }
-        double energy = 1.0 / (1.0 + 0.05 * (steps as double));
-        double w = accTrap * 0.2;
-        double rC = 0.08; double gC = 0.08; double bC = 0.12;
-        if (winner == 0) { rC = 1.0; gC = 0.22; bC = 0.32; }
-        if (winner == 1) { rC = 0.12; gC = 0.85; bC = 0.78; }
-        if (winner == 2) { rC = 0.95; gC = 0.72; bC = 0.12; }
-        rC = rC * (0.25 + 0.95 * energy) + 0.18 * fsin(w);
-        gC = gC * (0.25 + 0.95 * energy) + 0.12 * fcos(w);
-        bC = bC * (0.25 + 0.95 * energy) + 0.10 * fsin(w * 1.7);
-        int idx = (row * gW + x) * 3;
-        @(rgb + idx) = ((clamp01(rC) * 255.0) as int) as unsigned int8;
-        @(rgb + idx + 1) = ((clamp01(gC) * 255.0) as int) as unsigned int8;
-        @(rgb + idx + 2) = ((clamp01(bC) * 255.0) as int) as unsigned int8;
-    }
-    eof: pass;
-}
-
-function private magneticRowWorker(int row):int {
-    magneticRow(row);
-    return 0;
-    eof: pass;
-}
-
-
-function pendulumDeriv(ptr double s, ptr double out):void {
-    double t1 = @(s);
-    double w1 = @(s + 1);
-    double t2 = @(s + 2);
-    double w2 = @(s + 3);
-    double d = t1 - t2;
-    double sd = fsin(d);
-    double cd = fcos(d);
-    double L1 = 1.0;
-    double L2 = 1.0;
-    double g = 9.81;
-    double den = 3.0 - fcos(2.0 * d);
-    double a1 = ((0.0 - 3.0) * g * fsin(t1) - g * fsin(t1 - 2.0 * t2) - 2.0 * sd * (w2 * w2 * L2 + w1 * w1 * L1 * cd)) / (L1 * den);
-    double a2 = (2.0 * sd * (2.0 * w1 * w1 * L1 + 2.0 * g * fcos(t1) + w2 * w2 * L2 * cd)) / (L2 * den);
-    @(out) = w1;
-    @(out + 1) = a1;
-    @(out + 2) = w2;
-    @(out + 3) = a2;
-    eof: pass;
-}
-
-function rk4Step(ptr double s, double dt):void {
-    double k1[4] = {0.0, 0.0, 0.0, 0.0};
-    double k2[4] = {0.0, 0.0, 0.0, 0.0};
-    double k3[4] = {0.0, 0.0, 0.0, 0.0};
-    double k4[4] = {0.0, 0.0, 0.0, 0.0};
-    double tmp[4] = {0.0, 0.0, 0.0, 0.0};
-    pendulumDeriv(s, #k1[0]);
-    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + 0.5 * dt * k1[i]; }
-    pendulumDeriv(#tmp[0], #k2[0]);
-    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + 0.5 * dt * k2[i]; }
-    pendulumDeriv(#tmp[0], #k3[0]);
-    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + dt * k3[i]; }
-    pendulumDeriv(#tmp[0], #k4[0]);
-    for (int i = 0; i < 4; i++) {
-        @(s + i) = @(s + i) + (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
-    }
-    eof: pass;
-}
-
-function runButterfly(string outPath, double epsRad):void {
-    removeFile(outPath);
-    double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
-    double b[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
-    b[0] = b[0] + epsRad;
-    double dt = 0.0015;
-    int steps = 5600;
-    int stride = 6;
-    int frame = 0;
-    appendTextFile(outPath, "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"a\":[");
-    for (int st = 0; st <= steps; st++) {
-        if (st % stride == 0) {
-            if (frame > 0) { appendTextFile(outPath, ","); }
-            double ax1 = fsin(a[0]); double ay1 = 0.0 - fcos(a[0]);
-            double ax2 = ax1 + fsin(a[2]); double ay2 = ay1 - fcos(a[2]);
-            string row = "[" + ftoa(ax1) + "," + ftoa(ay1) + "," + ftoa(ax2) + "," + ftoa(ay2) + "]";
-            appendTextFile(outPath, row);
-            frame++;
-        }
-        rk4Step(#a[0], dt);
-        rk4Step(#b[0], dt);
-    }
-    appendTextFile(outPath, "],\"b\":[");
-    a[0] = 2.5307274153917776; a[1] = 0.0; a[2] = 0.17453292519943295; a[3] = 0.0;
-    b[0] = a[0] + epsRad; b[1] = 0.0; b[2] = a[2]; b[3] = 0.0;
-    for (int st = 0; st <= steps; st++) {
-        if (st % stride == 0) {
-            if (st > 0) { appendTextFile(outPath, ","); }
-            double bx1 = fsin(b[0]); double by1 = 0.0 - fcos(b[0]);
-            double bx2 = bx1 + fsin(b[2]); double by2 = by1 - fcos(b[2]);
-            string row = "[" + ftoa(bx1) + "," + ftoa(by1) + "," + ftoa(bx2) + "," + ftoa(by2) + "]";
-            appendTextFile(outPath, row);
-        }
-        rk4Step(#b[0], dt);
-    }
-    appendTextFile(outPath, "],\"sep\":[");
-    a[0] = 2.5307274153917776; a[1] = 0.0; a[2] = 0.17453292519943295; a[3] = 0.0;
-    b[0] = a[0] + epsRad; b[1] = 0.0; b[2] = a[2]; b[3] = 0.0;
-    int idx = 0;
-    for (int st = 0; st <= steps; st++) {
-        if (st % stride == 0) {
-            if (idx > 0) { appendTextFile(outPath, ","); }
-            double ddx = (fsin(a[0]) + fsin(a[2])) - (fsin(b[0]) + fsin(b[2]));
-            double ddy = ((0.0 - fcos(a[0])) - fcos(a[2])) - ((0.0 - fcos(b[0])) - fcos(b[2]));
-            appendTextFile(outPath, ftoa(fsqrt(ddx * ddx + ddy * ddy)));
-            idx++;
-        }
-        rk4Step(#a[0], dt);
-        rk4Step(#b[0], dt);
-    }
-    appendTextFile(outPath, "]}");
-    eof: pass;
-}
-
-function renderMandelbrot(string outPrefix, double cx, double cy, double span, int iters, int W, int H):void {
-    gW = W; gH = H;
-    gCenterX = cx; gCenterY = cy; gSpan = span; gFractalIter = iters;
+function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int spp, bool writePngFile):void {
+    applyBoxPreset(presetId);
+    gW = W; gH = H; gSPP = spp;
     ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
     gOutBuf = buf;
     int64 t0 = timeMonotonicNs();
-    parallelFor(0, H, mandelRowWorker);
+    parallelFor(0, H, boxRowWorker);
     int64 t1 = timeMonotonicNs();
     double ms = ((t1 - t0) as double) / 1000000.0;
-    writePng(outPrefix + ".png", W, H, buf);
-    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"iterations\":" + itoa(iters, 10) + ",\"span\":" + ftoa(span) + ",\"ms\":" + ftoa(ms) + "}";
+    if (writePngFile) {
+        if (writePng(outPrefix + ".png", W, H, buf) <= 0) {
+            trap("failed to write Mandelbox PNG");
+        }
+    }
+    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"spp\":" + itoa(spp, 10) + ",\"ms\":" + ftoa(ms) + "}";
     writeTextFile(outPrefix + ".json", st);
     free(buf);
     eof: pass;
 }
 
-function renderMagnetic(string outPrefix, double rotA, int W, int H):void {
-    gW = W; gH = H; gRotA = rotA;
-    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
-    gOutBuf = buf;
-    int64 t0 = timeMonotonicNs();
-    parallelFor(0, H, magneticRowWorker);
-    int64 t1 = timeMonotonicNs();
-    double ms = ((t1 - t0) as double) / 1000000.0;
-    writePng(outPrefix + ".png", W, H, buf);
-    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"ms\":" + ftoa(ms) + "}";
-    writeTextFile(outPrefix + ".json", st);
-    free(buf);
+function runTierBench(string outPrefix, int W, int H, int spp):void {
+    renderMandelboxPreset(outPrefix, 0, W, H, spp, true);
     eof: pass;
 }
 

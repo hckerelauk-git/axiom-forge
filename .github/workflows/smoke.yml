@@ -32,15 +32,17 @@ jobs:
         run: |
           cp repo/src/*.ax acvm/
           cd acvm
+          ACVM="$(find build -name acvm.exe | head -n 1)"
+          echo "Using $ACVM"
           echo "=== SEMA CHECK ==="
-          ./build/bin/Release/acvm.exe check selftest.ax
-          ./build/bin/Release/acvm.exe check render.ax
+          "$ACVM" check selftest.ax
+          "$ACVM" check render.ax
           echo "=== SELFTEST O0 ==="
-          ./build/bin/Release/acvm.exe run selftest.ax -O0
+          "$ACVM" run selftest.ax -O0
           echo "=== SELFTEST JIT ==="
-          ./build/bin/Release/acvm.exe run selftest.ax -O3 --jit
+          "$ACVM" run selftest.ax -O3 --jit
           echo "=== JIT STATS (render small) ==="
-          ACVM_JIT_DEBUG=1 ./build/bin/Release/acvm.exe run render.ax -O3 --jit --stats-jit -- box smoke_out 0 96 64 1 2>&1 | tail -n 80
+          ACVM_JIT_DEBUG=1 "$ACVM" run render.ax -O3 --jit --stats-jit -- box smoke_out 0 96 64 1 2>&1 | tail -n 80
           echo "=== LIST ==="
           ls -la smoke_out
       - uses: actions/upload-artifact@v4

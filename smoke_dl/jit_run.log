@@ -1,0 +1,31 @@
+optimize: O3 folded=334 branches=0 peepholes=2024 threaded=10 dead=9 forwarded=132 deadStores=2 propagated=236 (2747 rewrites)
+stats: 1152 instructions, 177 function(s), 150960 bytes of code
+jit: 27 compiled, 5 refused (first refusal: in 'main': the first instruction needs the interpreter (BUILTIN at 0, builtin 'argCount'); move it out of the function or after the hot code)
+
+jit per function (instructions lowered / body, hand-off, entries):
+  sceneDE                            40/40  bail   -        661204 entries
+  fcos                                 5/5  bail   -        287067 entries
+  fpow                               15/15  bail   -        123685 entries
+  fsqrt                              65/65  bail   -        942748 entries
+  fexp                             refused  bail   -             0 entries   (in 'fexp': floating point operation the JIT does not inline)
+  calcAO                             88/88  bail   -         47966 entries
+  calcNormal                       269/269  bail   -         47927 entries
+  palette                            48/48  bail   -         47884 entries
+  softShadow                       114/114  bail   -         47913 entries
+  clamp01                            15/15  bail   -         28796 entries
+  normalize3                         55/55  bail   -        105356 entries
+  tracePixel                       refused  bail   -             0 entries   (in 'tracePixel': floating point operation the JIT does not inline)
+  dmin                                 9/9  bail   -       2654217 entries
+  dabs                               11/11  bail   -       2644658 entries
+  boxRowWorker                       21/21  bail   -            80 entries
+  dmax                                 9/9  bail   -       2598336 entries
+  putBE32                            53/53  bail   -             8 entries
+  fsin                               64/64  bail   -        286791 entries
+  crc32Step                          30/30  bail   -         28912 entries
+  adler32                          refused  bail   -             0 entries   (in 'adler32': unsigned division)
+  boxDE                            230/230  bail   -        668286 entries
+  main                             refused  bail   -             0 entries   (in 'main': the first instruction needs the interpreter (BUILTIN at 0, builtin 'argCount'); move it out of the function or after the hot code)
+  fln                              100/100  bail   -         88109 entries
+  background                         77/77  bail   -             1 entries
+  renderMandelboxPreset            refused  bail   -             0 entries   (in 'renderMandelboxPreset': floating point operation the JIT does not inline)
+  writePng                         570/586  bail  569            1 entries

@@ -1,0 +1,38 @@
+name: IR Debug
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ir:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Build ACVM (cached toolchain install, with JIT patch)
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm && git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
+          git apply ../repo/patches/acvm-jit-float-compare.patch
+          export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm
+      - name: Run and dump IR
+        shell: bash
+        run: |
+          cp repo/src/ir_debug.ax acvm/
+          cd acvm
+          export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
+          ACVM="$(pwd)/build/bin/acvm.exe"
+          echo "=== RUN O0 ==="
+          "$ACVM" run ir_debug.ax -O0
+          echo "=== RUN JIT ==="
+          "$ACVM" run ir_debug.ax -O3 --jit
+          echo "=== IR DUMP ==="
+          "$ACVM" ir ir_debug.ax -O0 | head -n 160

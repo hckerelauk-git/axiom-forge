@@ -23,4 +23,15 @@ jobs:
           cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=ON
           cmake --build build -j 4 --target acvm
           python tools/count_lines.py --check
+          ./build/bin/acvm ir tests/jit_float_branch_check.ax -O2 > ir_full.txt
+          python3 -c "
+import re
+s = open('ir_full.txt').read()
+for name in ['relEq', 'relNe', 'relLt']:
+    m = re.search(r'function ' + name + r'\b.*?(?=\nfunction |\Z)', s, re.S)
+    if m: print(m.group(0))
+"
+          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 > interp.txt
+          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 --jit-c1 > c1.txt
+          diff interp.txt c1.txt | head -n 40 || true
           ctest --test-dir build --output-on-failure -R "jit_float_branch_check_jitdiff|jit_check_jitdiff|feature_check_jitdiff|ternary_check_jitdiff"

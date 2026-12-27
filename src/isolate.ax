@@ -1,6 +1,6 @@
 import ("config.ax");
 
-double boxTestDE(double px, double py, double pz):double {
+function boxTestDE(double px, double py, double pz):double {
     double x = px; double y = py; double z = pz;
     double dr = 1.0;
     int i = 0;
@@ -25,7 +25,7 @@ double boxTestDE(double px, double py, double pz):double {
     return fsqrt(x * x + y * y + z * z) / dabs(dr) * 0.75;
 }
 
-double traceOne(double u, double v):double {
+function traceOne(double u, double v):double {
     // Inline a minimal 4-bounce trace from cam (0.2, -1.5, 4.7) to look (0,0,0) WITHOUT ptr deref
     double fx = -0.2; double fy = 1.5; double fz = 0.0 - 4.7;
     double fl = fsqrt(fx*fx + fy*fy + fz*fz);

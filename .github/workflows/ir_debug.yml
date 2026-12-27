@@ -23,16 +23,25 @@ jobs:
           export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
           cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
           cmake --build build -j 4 --target acvm
-      - name: Run and dump IR
+      - name: Verify patched JIT against interpreter and render hero samples
         shell: bash
         run: |
-          cp repo/src/ir_debug.ax acvm/
+          set -e
+          cp repo/src/*.ax acvm/
           cd acvm
           export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
           ACVM="$(pwd)/build/bin/acvm.exe"
-          echo "=== RUN O0 ==="
-          "$ACVM" run ir_debug.ax -O0
-          echo "=== RUN JIT ==="
-          "$ACVM" run ir_debug.ax -O3 --jit
-          echo "=== IR DUMP ==="
-          "$ACVM" ir ir_debug.ax -O0 | head -n 160
+          echo "=== O0 ==="
+          "$ACVM" run ir_debug.ax -O0 2>&1 | tee ../out_o0.log
+          echo "=== JIT ==="
+          "$ACVM" run ir_debug.ax -O3 --jit 2>&1 | tee ../out_jit.log
+          diff ../out_o0.log ../out_jit.log && echo "IDENTICAL O0 vs JIT!"
+          echo "=== FULL RENDER CHECK ==="
+          mkdir -p test_render
+          "$ACVM" run render.ax -O3 --jit --stats-jit -- box test_render 0 480 320 4 > render.log 2>&1 || { cat render.log; exit 1; }
+          grep -E "jit:|tracePixel|boxDE|sceneDE" render.log
+          cat test_render/box_0.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-renders
+          path: acvm/test_render/

@@ -1,18 +1,55 @@
-function cLt(double a, double b):bool { return a < b; }
-function cGt(double a, double b):bool { return a > b; }
-function cLtInt(int a, int b):bool { return a < b; }
-function cGtInt(int a, int b):bool { return a > b; }
-function arithSub(double a, double b):double { return a - b; }
-function cmpInlineBool(double x):bool { bool b = (x < 0.0 - 3.141592653589793); return b; }
+import ("geom.ax");
+
+function cmpTest(double x):double {
+    if (x < 0.0 - 3.141592653589793) { return x + 6.283185307179586; }
+    if (x > 3.141592653589793) { return x - 6.283185307179586; }
+    return x;
+}
+
+function rayTraceSample(int px, int py):double {
+    // Inline small raymarch from cam toward origin without function tracePixel, to test inline loops
+    double fx = 0.0 - 0.2; double fy = 1.5; double fz = 0.0 - 4.7;
+    double fl = fsqrt(fx*fx + fy*fy + fz*fz);
+    fx /= fl; fy /= fl; fz /= fl;
+    double rlx = 0.0 - fz; double rlz = fx;
+    double rl = fsqrt(rlx*rlx + rlz*rlz);
+    double rrx = rlx / rl; double rrz = rlz / rl;
+    double uxx = (0.0 - rrz) * fy; double uyy = rrz * fx - rrx * fz; double uzz = rrx * fy;
+    double ul = fsqrt(uxx*uxx + uyy*uyy + uzz*uzz);
+    uxx /= ul; uyy /= ul; uzz /= ul;
+    double u = (px as double) * 0.2 - 0.8;
+    double v = 0.6 - (py as double) * 0.2;
+    double dx = fx + rrx*u + uxx*v; double dy = fy + uyy*v; double dz = fz + rrz*u + uzz*v;
+    double dl = fsqrt(dx*dx + dy*dy + dz*dz);
+    dx /= dl; dy /= dl; dz /= dl;
+    double ox = 0.2; double oy = 0.0 - 1.5; double oz = 4.7;
+    double t = 0.0;
+    double info[4] = {0.0, 0.0, 0.0, 0.0};
+    for (int step = 0; step < 80; step++) {
+        double d = boxDE(ox + dx*t, oy + dy*t, oz + dz*t, #info[0]);
+        if (d < 0.001) { return t; }
+        t += d * 0.88;
+        if (t > 25.0) { return 0.0 - 1.0; }
+    }
+    return 0.0 - 2.0;
+}
 
 function main():void {
-    print("cLt(2.53, -3.14) expect false: " + cLt(2.53, 0.0 - 3.141592653589793) + "\n");
-    print("cLt(-4.0, -3.14) expect true:  " + cLt(0.0 - 4.0, 0.0 - 3.141592653589793) + "\n");
-    print("cGt(2.53, 3.14) expect false:  " + cGt(2.53, 3.141592653589793) + "\n");
-    print("cGt(4.0, 3.14) expect true:    " + cGt(4.0, 3.141592653589793) + "\n");
-    print("cLtInt(2, 10) expect true:     " + cLtInt(2, 10) + "\n");
-    print("cGtInt(2, 10) expect false:    " + cGtInt(2, 10) + "\n");
-    print("arithSub(0.0, 3.14) expect -3.14: " + arithSub(0.0, 3.141592653589793) + "\n");
-    print("cmpInlineBool(2.53) expect false: " + cmpInlineBool(2.53) + "\n");
+    for (int i = -2; i <= 2; i++) {
+        double x = (i as double) * 2.53;
+        print("x=" + x + " cmpTest=" + cmpTest(x) + "\n");
+    }
+    gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
+    print("ray hits:/n");
+    for (int y = 0; y < 5; y++) {
+        string line = "";
+        for (int x = 0; x < 9; x++) {
+            double t = rayTraceSample(x, y);
+            int v = 0;
+            if (t > 0.0) { v = (t * 100.0) as int; }
+            line += itoa(v, 10) + " ";
+        }
+        print(line + "\n");
+    }
     eof: pass;
 }

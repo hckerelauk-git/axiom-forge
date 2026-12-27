@@ -12,10 +12,89 @@ index a22dc13..ddd501b 100644
      GreaterEqual = 13,   //  jge
      LessEqual = 14,      //  jle
 diff --git a/src/VM/Jit.cpp b/src/VM/Jit.cpp
-index 5707177..5326566 100644
+index 5707177..1d41009 100644
 --- a/src/VM/Jit.cpp
 +++ b/src/VM/Jit.cpp
-@@ -2953,7 +2953,7 @@ std::unique_ptr<jit::ExecutableBlock> compileFunction(const Module& module,
+@@ -2620,18 +2620,71 @@ std::unique_ptr<jit::ExecutableBlock> compileFunction(const Module& module,
+             //
+             // The comparison is emitted at Qword width for every type: compiled slots are
+             // already sign- or zero-extended to 64 bits, so only the condition differs.
+-            const IntInfo info = intInfoOf(module, compareBranch::memTypeOf(inst.b));
++            const int cbMemType = compareBranch::memTypeOf(inst.b);
++            const IntInfo info = intInfoOf(module, cbMemType);
+             if (depth < 2) {
+                 refusal = "stack underflow in CMP_BRANCH";
+                 break;
+             }
+-            assembler.mov(kRegA, mem(Reg::Rsp, slotOffset(depth - 2)));
+-            assembler.mov(kTmp2, mem(Reg::Rsp, slotOffset(depth - 1)));
+-            assembler.cmp(kRegA, kTmp2, Width::Qword);
++            const auto comparison = compareBranch::comparisonOf(inst.b);
++            const bool onTrue = compareBranch::branchesOnTrue(inst.b);
+             depth -= 2;
+-            assembler.jcc(condFor(compareBranch::comparisonOf(inst.b),
+-                                  compareBranch::branchesOnTrue(inst.b), info.isUnsigned),
+-                          labels[static_cast<std::size_t>(inst.a)]);
++            if (info.isFloat) {
++                assembler.movsd(Xmm::Xmm0, mem(Reg::Rsp, slotOffset(depth)));
++                assembler.movsd(Xmm::Xmm1, mem(Reg::Rsp, slotOffset(depth + 1)));
++                assembler.ucomisd(Xmm::Xmm0, Xmm::Xmm1);
++                const std::size_t targetLabel = labels[static_cast<std::size_t>(inst.a)];
++                using Comparison = compareBranch::Comparison;
++                if (comparison == Comparison::Eq) {
++                    // True iff ZF=1 and PF=0
++                    if (onTrue) {
++                        auto skip = assembler.newLabel();
++                        assembler.jcc(Cond::Parity, skip);
++                        assembler.jcc(Cond::Equal, targetLabel);
++                        assembler.bind(skip);
++                    } else {
++                        // False iff ZF=0 or PF=1
++                        assembler.jcc(Cond::Parity, targetLabel);
++                        assembler.jcc(Cond::NotEqual, targetLabel);
++                    }
++                } else if (comparison == Comparison::Ne) {
++                    // Ne is true on unordered in interpreter semantics? Interpreter: a != b -> !(a==b)
++                    // Keep simple: branch on true => ZF=0 OR PF=1; branch on false => ZF=1 AND PF=0
++                    if (onTrue) {
++                        assembler.jcc(Cond::Parity, targetLabel);
++                        assembler.jcc(Cond::NotEqual, targetLabel);
++                    } else {
++                        auto skip = assembler.newLabel();
++                        assembler.jcc(Cond::Parity, skip);
++                        assembler.jcc(Cond::Equal, targetLabel);
++                        assembler.bind(skip);
++                    }
++                } else {
++                    Cond trueCond = Cond::Below;
++                    if (comparison == Comparison::Lt) { trueCond = Cond::Below; }
++                    else if (comparison == Comparison::Le) { trueCond = Cond::BelowEqual; }
++                    else if (comparison == Comparison::Gt) { trueCond = Cond::Above; }
++                    else { trueCond = Cond::AboveEqual; }
++                    if (onTrue) {
++                        auto skip = assembler.newLabel();
++                        assembler.jcc(Cond::Parity, skip);
++                        assembler.jcc(trueCond, targetLabel);
++                        assembler.bind(skip);
++                    } else {
++                        assembler.jcc(Cond::Parity, targetLabel);
++                        if (trueCond == Cond::Below) { assembler.jcc(Cond::AboveEqual, targetLabel); }
++                        else if (trueCond == Cond::BelowEqual) { assembler.jcc(Cond::Above, targetLabel); }
++                        else if (trueCond == Cond::Above) { assembler.jcc(Cond::BelowEqual, targetLabel); }
++                        else { assembler.jcc(Cond::Below, targetLabel); }
++                    }
++                }
++            } else {
++                assembler.mov(kRegA, mem(Reg::Rsp, slotOffset(depth)));
++                assembler.mov(kTmp2, mem(Reg::Rsp, slotOffset(depth + 1)));
++                assembler.cmp(kRegA, kTmp2, Width::Qword);
++                assembler.jcc(condFor(comparison, onTrue, info.isUnsigned),
++                              labels[static_cast<std::size_t>(inst.a)]);
++            }
+             break;
+         }
+ 
+@@ -2953,7 +3006,7 @@ std::unique_ptr<jit::ExecutableBlock> compileFunction(const Module& module,
                  assembler.setcc(cond, kRegA);
                  assembler.movzx(kRegA, kRegA, Width::Byte);
                  if (ordered) {

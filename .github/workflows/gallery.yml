@@ -4,20 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       quality:
-        description: 'Render quality scale (1 = standard, 2 = ultra)'
+        description: 'Render quality scale'
         required: false
         default: '1'
-      tasks:
-        description: 'Comma-separated task list or all'
-        required: false
-        default: 'all'
 
 permissions:
   contents: write
 
 concurrency:
   group: axiom-forge-gallery
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   ACVM_REF: 31b5614be42a320cd1af2a19126488d1c98a174e
@@ -27,11 +23,8 @@ jobs:
   prepare:
     runs-on: windows-latest
     timeout-minutes: 25
-    outputs:
-      ref_sha: ${{ steps.meta.outputs.ref_sha }}
     steps:
       - uses: actions/checkout@v4
-
       - name: Install llvm-mingw UCRT toolchain
         shell: bash
         run: |
@@ -48,15 +41,13 @@ jobs:
           git clone https://github.com/terr1es/ACVM.git acvm
           cd acvm
           git checkout $ACVM_REF
-          echo "=== Applying JIT float-compare fix (setno -> setnp on PF=0) ==="
           git apply --stat ../patches/acvm-jit-float-compare.patch
           git apply ../patches/acvm-jit-float-compare.patch
-          git diff --stat
           cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
           cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel
           ls -la build/bin
 
-      - name: Selftest PNG encoder, cross-tier pixel identity and speedup benchmark
+      - name: Selftest PNG encoder (7 assertions)
         shell: bash
         run: |
           set -e
@@ -65,9 +56,8 @@ jobs:
           export PATH="$LLVM_MINGW/bin:$PATH"
           ACVM="$(pwd)/build/bin/acvm.exe"
           "$ACVM" check render.ax
-          echo "=== SELFTEST O0 ==="
-          "$ACVM" run selftest.ax -O0 2>&1 | tee ../selftest_o0.log
-          echo "=== SELFTEST JIT (with patch) ==="
+          "$ACVM" run selftest.ax -O0
+          "$ACVM" run selftest.ax -O3 --jit
           "$ACVM" run selftest.ax -O3 --jit 2>&1 | tee ../selftest_jit.log
 
       - name: Package portable toolchain for parallel matrix
@@ -79,7 +69,6 @@ jobs:
           cp -r acvm/stdlib/* tc/share/acvm/stdlib/
           cp -r acvm/extralib/* tc/share/acvm/extralib/
           cp src/*.ax tc/
-          cp patches/acvm-jit-float-compare.patch tc/
           ls -la tc/bin
 
       - uses: actions/upload-artifact@v4
@@ -87,9 +76,62 @@ jobs:
           name: forge-toolchain
           path: |
             tc
-            tiers
-            selftest_o0.log
             selftest_jit.log
+
+  bench_one:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: ['o0', 'o3', 'jit', 'jitc2']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: forge-toolchain
+          path: dl
+      - name: Run tier ${{ matrix.tier }}
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          export ACVM_STDLIB="$(pwd)/dl/tc/share/acvm/stdlib"
+          export ACVM_EXTRALIB="$(pwd)/dl/tc/share/acvm/extralib"
+          ACVM="$(pwd)/dl/tc/bin/acvm.exe"
+          SRC="$(pwd)/dl/tc/render.ax"
+          t="${{ matrix.tier }}"
+          case $t in
+            o0) "$ACVM" run "$SRC" -O0 -- bench out bench_$t 2>&1 | tee run.log ;;
+            o3) "$ACVM" run "$SRC" -O3 -- bench out bench_$t 2>&1 | tee run.log ;;
+            jit) "$ACVM" run "$SRC" -O3 --jit --stats-jit -- bench out bench_$t 2>&1 | tee run.log ;;
+            jitc2) "$ACVM" run "$SRC" -O3 --jit-c2 --stats -- bench out bench_$t 2>&1 | tee run.log ;;
+          esac
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.tier }}
+          path: |
+            out/
+            run.log
+
+  bench_report:
+    needs: [prepare, bench_one]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-*
+          path: bdl
+      - name: Aggregate cross-tier pixel hashes and timings
+        run: python3 tools/aggregate_bench.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tier-summary
+          path: tier_report.json
 
   render:
     needs: prepare
@@ -124,7 +166,6 @@ jobs:
         with:
           name: forge-toolchain
           path: dl
-
       - name: Render ${{ matrix.task }} in Axiom on GitHub cloud
         shell: bash
         run: |
@@ -153,12 +194,9 @@ jobs:
             mag_0) "$ACVM" run "$SRC" -O3 --jit -- mag 0 ;;
             mag_1) "$ACVM" run "$SRC" -O3 --jit -- mag 1 ;;
             mag_2) "$ACVM" run "$SRC" -O3 --jit -- mag 2 ;;
-            butterfly)
-              "$ACVM" run "$SRC" -O3 --jit -- butterfly out
-              ;;
+            butterfly) "$ACVM" run "$SRC" -O3 --jit -- butterfly out ;;
           esac
           ls -la out
-
       - uses: actions/upload-artifact@v4
         with:
           name: art-${{ matrix.task }}
@@ -179,15 +217,13 @@ jobs:
         with:
           name: tier-summary
           path: tc_dl
-
       - name: Build manifest and commit results to main
         run: |
           set -e
           mkdir -p results
           cp out/* results/ || true
           cp tc_dl/tier_report.json results/tier_report.json
-          cp tc_dl/selftest_jit.log results/selftest_jit.log || true
-          python3 - <<'PY'
+          python3 - <<'PYEOF'
           import json, pathlib, hashlib
           out = pathlib.Path('results')
           manifest = {'images': {}, 'meta': {}}
@@ -195,7 +231,7 @@ jobs:
               b = p.read_bytes()
               manifest['images'][p.stem] = {'file': p.name, 'bytes': len(b), 'sha256': hashlib.sha256(b).hexdigest()}
           for p in sorted(out.glob('*.json')):
-              if p.name.startswith('butterfly_'):
+              if p.name.startswith('butterfly_') or p.name in ('manifest.json', 'tier_report.json'):
                   continue
               try:
                   manifest['images'].setdefault(p.stem, {}).update(json.loads(p.read_text()))
@@ -203,9 +239,10 @@ jobs:
                   pass
           (out / 'manifest.json').write_text(json.dumps(manifest, indent=2))
           print('Manifest images:', list(manifest['images'].keys()))
-          PY
+          PYEOF
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull origin main --no-edit || true
           git add results/
           if ! git diff --cached --quiet; then
             git commit -m "Render gallery assets in Axiom on GitHub Actions"

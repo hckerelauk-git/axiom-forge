@@ -3,7 +3,7 @@ import ("pngio.ax");
 import (png, value);
 
 function private crcCheckKnownVector():void {
-    // CRC32("123456789") == 0xCBF43926 (signed 32-bit = -873187402)
+    // CRC32("123456789") == 0xCBF43926 (signed 32-bit = -873187034)
     ptr unsigned int8 s = alloc(9) as ptr unsigned int8;
     string text = "123456789";
     ptr unsigned int8 raw = s;
@@ -25,7 +25,7 @@ function private crcCheckKnownVector():void {
     } else {
         crcSigned = crc as int;
     }
-    checkInt(crcSigned, -873187402, "CRC32 known vector 123456789");
+    checkInt(crcSigned, -873187034, "CRC32 known vector 123456789");
     free(s);
     eof: pass;
 }

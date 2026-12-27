@@ -1,0 +1,40 @@
+name: Isolate Debug
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Toolchain cache and build
+        shell: bash
+        run: |
+          set -e
+          if [ ! -d "$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64" ]; then
+            curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
+            python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          fi
+          echo "LLVM_MINGW=$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64" >> $GITHUB_ENV
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm && git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
+          export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel
+      - name: Run isolation matrix
+        shell: bash
+        run: |
+          cp repo/src/*.ax acvm/
+          cd acvm
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          ACVM="$(pwd)/build/bin/acvm.exe"
+          echo "=== O0 ==="
+          "$ACVM" run isolate.ax -O0 2>&1
+          echo "=== O3 NO JIT ==="
+          "$ACVM" run isolate.ax -O3 2>&1
+          echo "=== O3 JIT ==="
+          "$ACVM" run isolate.ax -O3 --jit --stats-jit 2>&1

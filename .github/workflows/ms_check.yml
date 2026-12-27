@@ -13,6 +13,9 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: hckerelauk-git/ACVM
+          ref: fix/jit-float-comparisons
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -22,8 +25,6 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-gcc-libs
-      - name: Checkout PR branch commit
-        run: git fetch https://github.com/hckerelauk-git/ACVM.git fix/jit-float-comparisons && git checkout FETCH_HEAD
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build all targets

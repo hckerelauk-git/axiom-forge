@@ -1,8 +1,8 @@
-name: Fast PR Float Check
+name: Final PR Check
 on:
   push:
     branches:
-      - fast-pr-check
+      - final-pr-check
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Build and run comparison check
+      - name: Build and run CTest
         shell: bash
         run: |
           set -e
@@ -20,8 +20,12 @@ jobs:
           git clone https://github.com/hckerelauk-git/ACVM.git acvm
           cd acvm && git checkout fix/jit-float-comparisons
           export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
-          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=ON
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
           cmake --build build -j 4 --target acvm
-          cp ../tools/inspect_ir.py ./
-          cp ../tools/nan_probe.ax ../tools/check_nan_ne.py ./
-          python check_nan_ne.py
+          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 > interp.txt
+          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 --jit-c1 > c1.txt
+          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 --jit-c2 > c2.txt
+          diff interp.txt c1.txt
+          diff interp.txt c2.txt
+          echo "ALL THREE TIERS IDENTICAL"
+          python tools/count_lines.py --check

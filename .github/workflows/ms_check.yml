@@ -1,0 +1,32 @@
+name: Official MSYS2 PR Check
+on:
+  push:
+    branches:
+      - ms-check
+permissions:
+  contents: read
+jobs:
+  windows-msys2:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc-libs
+      - name: Checkout PR branch commit
+        run: git fetch https://github.com/hckerelauk-git/ACVM.git fix/jit-float-comparisons && git checkout FETCH_HEAD
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build all targets
+        run: cmake --build build -j4
+      - name: Run CTest (official MSYS2 UCRT64 environment)
+        run: ctest --test-dir build --output-on-failure -j4

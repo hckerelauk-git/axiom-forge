@@ -19,6 +19,7 @@ double gLookX = 0.0;
 double gLookY = 0.0;
 double gLookZ = 0.0;
 double gHue = 0.0;
+int gGlass = 0;
 int gMaxSteps = 90;
 int gMaxBounce = 5;
 double gFov = 1.05;
@@ -221,8 +222,8 @@ function normalize3(ptr double v):void {
 
 function calcNormal(double x, double y, double z, ptr double n):void {
     double eps = 0.00035;
-    double i1[4];
-    double i2[4];
+    double i1[4] = {0.0, 0.0, 0.0, 0.0};
+    double i2[4] = {0.0, 0.0, 0.0, 0.0};
     double d1 = sceneDE(x + eps, y - eps, z - eps, #i1[0]) - sceneDE(x - eps, y + eps, z + eps, #i2[0]);
     double d2 = sceneDE(x - eps, y + eps, z - eps, #i1[0]) - sceneDE(x + eps, y - eps, z + eps, #i2[0]);
     double d3 = sceneDE(x - eps, y - eps, z + eps, #i1[0]) - sceneDE(x + eps, y + eps, z - eps, #i2[0]);
@@ -240,7 +241,7 @@ function softShadow(double ox, double oy, double oz, double lx, double ly, doubl
     normalize3(#tx);
     double t = 0.02;
     double res = 1.0;
-    double dummy[4];
+    double dummy[4] = {0.0, 0.0, 0.0, 0.0};
     for (int i = 0; i < 36; i++) {
         double d = sceneDE(ox + tx * t, oy + ty * t, oz + tz * t, #dummy[0]);
         if (d < 0.0003) { return 0.05; }
@@ -256,7 +257,7 @@ function softShadow(double ox, double oy, double oz, double lx, double ly, doubl
 function calcAO(double x, double y, double z, double nx, double ny, double nz):double {
     double occ = 0.0;
     double sca = 1.0;
-    double info[4];
+    double info[4] = {0.0, 0.0, 0.0, 0.0};
     for (int i = 1; i <= 4; i++) {
         double hr = 0.06 * (i as double);
         double d = sceneDE(x + nx * hr, y + ny * hr, z + nz * hr, #info[0]);
@@ -309,8 +310,8 @@ function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr 
     double ul = fsqrt(ux * ux + uy * uy + uz * uz) + 1e-30;
     ux /= ul; uy /= ul; uz /= ul;
 
-    double info[4];
-    double norm[4];
+    double info[4] = {0.0, 0.0, 0.0, 0.0};
+    double norm[4] = {0.0, 0.0, 0.0, 0.0};
 
     int lightCount = 2;
     double l1x = 2.8; double l1y = 4.2; double l1z = 2.5;
@@ -354,7 +355,7 @@ function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr 
             }
 
             if (!hit) {
-                double bg[3];
+                double bg[3] = {0.0, 0.0, 0.0};
                 background(dx, dy, dz, #bg[0]);
                 rAcc += tR * bg[0];
                 gAcc += tG * bg[1];
@@ -364,13 +365,13 @@ function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr 
 
             double hx = ox + dx * t; double hy = oy + dy * t; double hz = oz + dz * t;
             calcNormal(hx, hy, hz, #norm[0]);
-            double nx = @(norm); double ny = @(norm + 1); double nz = @(norm + 2);
+            double nx = norm[0]; double ny = norm[1]; double nz = norm[2];
             double ndv = -(nx * dx + ny * dy + nz * dz);
             if (ndv < 0.0) { ndv = 0.0; }
             double fres = 0.06 + 0.94 * fpow(1.0 - ndv, 5.0);
             double ao = calcAO(hx, hy, hz, nx, ny, nz);
-            double trap = @(info);
-            double tc[3];
+            double trap = info[0];
+            double tc[3] = {0.0, 0.0, 0.0};
             palette(trap * 1.8 + t * 0.05, #tc[0]);
 
             // Material mode by preset style via gHue fractional bands or dedicated values:
@@ -657,17 +658,17 @@ function pendulumDeriv(ptr double s, ptr double out):void {
 }
 
 function rk4Step(ptr double s, double dt):void {
-    double k1[4];
-    double k2[4];
-    double k3[4];
-    double k4[4];
-    double tmp[4];
+    double k1[4] = {0.0, 0.0, 0.0, 0.0};
+    double k2[4] = {0.0, 0.0, 0.0, 0.0};
+    double k3[4] = {0.0, 0.0, 0.0, 0.0};
+    double k4[4] = {0.0, 0.0, 0.0, 0.0};
+    double tmp[4] = {0.0, 0.0, 0.0, 0.0};
     pendulumDeriv(s, #k1[0]);
-    for (int i = 0; i < 4; i++) { @(tmp + i) = @(s + i) + 0.5 * dt * k1[i]; }
+    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + 0.5 * dt * k1[i]; }
     pendulumDeriv(#tmp[0], #k2[0]);
-    for (int i = 0; i < 4; i++) { @(tmp + i) = @(s + i) + 0.5 * dt * k2[i]; }
+    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + 0.5 * dt * k2[i]; }
     pendulumDeriv(#tmp[0], #k3[0]);
-    for (int i = 0; i < 4; i++) { @(tmp + i) = @(s + i) + dt * k3[i]; }
+    for (int i = 0; i < 4; i++) { tmp[i] = @(s + i) + dt * k3[i]; }
     pendulumDeriv(#tmp[0], #k4[0]);
     for (int i = 0; i < 4; i++) {
         @(s + i) = @(s + i) + (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);

@@ -38,12 +38,12 @@ jobs:
           ACVM="$(pwd)/acvm/build/bin/acvm.exe"
           t="${{ matrix.task }}"
           case $t in
-            mandel_0) "$ACVM" run render.ax -O3 --jit -- mandel out 0 1200 760 ;;
-            mandel_1) "$ACVM" run render.ax -O3 --jit -- mandel out 1 1200 760 ;;
-            mandel_2) "$ACVM" run render.ax -O3 --jit -- mandel out 2 1200 760 ;;
-            mag_0) "$ACVM" run render.ax -O3 --jit -- mag out 0 ;;
-            mag_1) "$ACVM" run render.ax -O3 --jit -- mag out 1 ;;
-            mag_2) "$ACVM" run render.ax -O3 --jit -- mag out 2 ;;
+            mandel_0) "$ACVM" run src/render.ax -O3 --jit -- mandel out 0 1200 760 ;;
+            mandel_1) "$ACVM" run src/render.ax -O3 --jit -- mandel out 1 1200 760 ;;
+            mandel_2) "$ACVM" run src/render.ax -O3 --jit -- mandel out 2 1200 760 ;;
+            mag_0) "$ACVM" run src/render.ax -O3 --jit -- mag out 0 ;;
+            mag_1) "$ACVM" run src/render.ax -O3 --jit -- mag out 1 ;;
+            mag_2) "$ACVM" run src/render.ax -O3 --jit -- mag out 2 ;;
           esac
           ls -la out
           test -f out/${t}.png || { echo "MISSING output out/${t}.png!"; exit 1; }
@@ -84,10 +84,10 @@ jobs:
           t="${{ matrix.tier }}"
           # Run inside a small fast Mandelbox slice via env or dedicated small size; budget raised by skipping infinite budget trap? Use bench mode 420x280 spp4 (O0 interpreter hits 1B instruction budget; reduce budget by running small dedicated slice)
           case $t in
-            o0) "$ACVM" run render.ax -O0 -- bench out bench_$t 2>&1 | tee run.log ;;
-            o3) "$ACVM" run render.ax -O3 -- bench out bench_$t 2>&1 | tee run.log ;;
-            jit) "$ACVM" run render.ax -O3 --jit --stats-jit -- bench out bench_$t 2>&1 | tee run.log ;;
-            jitc2) "$ACVM" run render.ax -O3 --jit-c2 --stats -- bench out bench_$t 2>&1 | tee run.log ;;
+            o0) "$ACVM" run src/render.ax -O0 -- bench out bench_$t 2>&1 | tee run.log ;;
+            o3) "$ACVM" run src/render.ax -O3 -- bench out bench_$t 2>&1 | tee run.log ;;
+            jit) "$ACVM" run src/render.ax -O3 --jit --stats-jit -- bench out bench_$t 2>&1 | tee run.log ;;
+            jitc2) "$ACVM" run src/render.ax -O3 --jit-c2 --stats -- bench out bench_$t 2>&1 | tee run.log ;;
           esac
           ls -la out
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,77 @@
+name: Final Polish Renders
+on:
+  push:
+    branches:
+      - final-polish
+permissions:
+  contents: read
+env:
+  LLVM_MINGW_VER: 20261215
+jobs:
+  build_tc:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build patched ACVM
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VER}/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64.zip
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm && git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
+          git apply ../patches/acvm-jit-float-compare.patch
+          export PATH="$RUNNER_TEMP/llvm-mingw-${LLVM_MINGW_VER}-ucrt-x86_64/bin:$PATH"
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib
+      - name: Package toolchain
+        shell: bash
+        run: |
+          mkdir -p tc/bin tc/share/acvm/stdlib
+          cp acvm/build/bin/acvm.exe tc/bin/
+          cp acvm/build/bin/*.dll tc/bin/
+          cp -r acvm/stdlib/* tc/share/acvm/stdlib/
+          cp src/*.ax tc/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polish-tc
+          path: tc
+
+  mag_and_bench:
+    needs: build_tc
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [mag_0, mag_1, mag_2, bench_o0, bench_o3, bench_jit, bench_jitc2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: polish-tc
+          path: dl
+      - name: Execute ${{ matrix.job }}
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          export ACVM_STDLIB="$(pwd)/dl/share/acvm/stdlib"
+          ACVM="$(pwd)/dl/bin/acvm.exe"
+          SRC="$(pwd)/dl/render.ax"
+          j="${{ matrix.job }}"
+          case $j in
+            mag_0) "$ACVM" run "$SRC" -O3 --jit -- mag out 0 ;;
+            mag_1) "$ACVM" run "$SRC" -O3 --jit -- mag out 1 ;;
+            mag_2) "$ACVM" run "$SRC" -O3 --jit -- mag out 2 ;;
+            bench_o0) "$ACVM" run "$SRC" -O0 -- bench out o0 ;;
+            bench_o3) "$ACVM" run "$SRC" -O3 -- bench out o3 ;;
+            bench_jit) "$ACVM" run "$SRC" -O3 --jit --stats-jit -- bench out jit 2>&1 | tee out/jit.log ;;
+            bench_jitc2) "$ACVM" run "$SRC" -O3 --jit-c2 --stats -- bench out jitc2 2>&1 | tee out/jitc2.log ;;
+          esac
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polish-${{ matrix.job }}
+          path: out/

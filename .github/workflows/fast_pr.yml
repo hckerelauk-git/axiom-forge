@@ -22,7 +22,7 @@ jobs:
           export PATH="$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64/bin:$PATH"
           cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=ON
           cmake --build build -j 4 --target acvm
-          cp ../../tools/inspect_ir.py ./
+          cp ../tools/inspect_ir.py ./
           ./build/bin/acvm ir tests/jit_float_branch_check.ax -O2 > ir_full.txt
           python inspect_ir.py
           ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 > interp.txt

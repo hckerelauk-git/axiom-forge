@@ -50,7 +50,8 @@ function runButterfly(string outPath, double epsRad):void {
 
     appendTextFile(outPath, "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"a\":[");
     double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
-    for (int st = 0, frame = 0; st <= steps; st++) {
+    int frame = 0;
+    for (int st = 0; st <= steps; st++) {
         if (st % stride == 0) {
             if (frame > 0) { appendTextFile(outPath, ","); }
             double ax1 = fsin(a[0]); double ay1 = 0.0 - fcos(a[0]);

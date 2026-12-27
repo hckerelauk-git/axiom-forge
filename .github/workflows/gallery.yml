@@ -70,59 +70,6 @@ jobs:
           echo "=== SELFTEST JIT (with patch) ==="
           "$ACVM" run selftest.ax -O3 --jit 2>&1 | tee ../selftest_jit.log
 
-          echo "=== Cross-tier benchmark: O0 vs O3 vs JIT-C1 vs JIT-C2 ==="
-          mkdir -p ../tiers
-          "$ACVM" run render.ax -O0 -- bench ../tiers o0 > ../tiers/o0.log 2>&1
-          "$ACVM" run render.ax -O3 -- bench ../tiers o3 > ../tiers/o3.log 2>&1
-          "$ACVM" run render.ax -O3 --jit --stats-jit -- bench ../tiers jit > ../tiers/jit.log 2>&1
-          "$ACVM" run render.ax -O3 --jit-c2 --stats -- bench ../tiers jitc2 > ../tiers/jitc2.log 2>&1
-          cat ../tiers/jit.log | tail -n 45
-
-          python - <<'PYEOF'
-          import json, pathlib, hashlib, re
-          base = pathlib.Path('../tiers')
-          hashes = {}
-          times = {}
-          for tag in ['o0', 'o3', 'jit', 'jitc2']:
-              png = (base / f'{tag}_bench.png').read_bytes()
-              # Compare raw decompressed pixel values rather than file bytes (encoder is deterministic)
-              import struct, zlib
-              W = struct.unpack('>I', png[16:20])[0]
-              H = struct.unpack('>I', png[20:24])[0]
-              pos = 8; idat = b''
-              while pos < len(png):
-                  ln = struct.unpack('>I', png[pos:pos+4])[0]
-                  typ = png[pos+4:pos+8]
-                  if typ == b'IDAT': idat += png[pos+8:pos+8+ln]
-                  pos += 12 + ln
-              raw = zlib.decompress(idat)
-              out = bytearray(W*H*3)
-              for y in range(H):
-                  for x in range(W*3):
-                      left = out[y*W*3+x-3] if x >= 3 else 0
-                      out[y*W*3+x] = (raw[y*(W*3+1)+1+x] + left) & 255
-              pixel_hash = hashlib.sha256(bytes(out)).hexdigest()
-              hashes[tag] = pixel_hash
-              times[tag] = json.loads((base / f'{tag}_bench.json').read_text())['ms']
-          # Also compare file sha256 (deterministic encoder)
-          file_hashes = {t: hashlib.sha256((base / f'{t}_bench.png').read_bytes()).hexdigest() for t in times}
-          all_px_equal = len(set(hashes.values())) == 1
-          report = {
-              'width': W, 'height': H, 'spp': 4,
-              'times_ms': times,
-              'pixel_sha256': hashes,
-              'file_sha256': file_hashes,
-              'pixel_identical_all_tiers': all_px_equal,
-              'file_identical_all_tiers': len(set(file_hashes.values())) == 1,
-              'speedup_jit_vs_o0': times['o0'] / max(times['jit'], 1e-9),
-              'speedup_jit_vs_o3': times['o3'] / max(times['jit'], 1e-9),
-          }
-          (pathlib.Path('../repo/tier_report.json')).write_text(json.dumps(report, indent=2))
-          print(json.dumps(report, indent=2))
-          if not all_px_equal:
-              raise SystemExit('Pixel mismatch across tiers even after patch!')
-          PYEOF
-
       - name: Package portable toolchain for parallel matrix
         shell: bash
         run: |
@@ -141,7 +88,6 @@ jobs:
           path: |
             tc
             tiers
-            tier_report.json
             selftest_o0.log
             selftest_jit.log
 
@@ -209,7 +155,6 @@ jobs:
             mag_2) "$ACVM" run "$SRC" -O3 --jit -- mag 2 ;;
             butterfly)
               "$ACVM" run "$SRC" -O3 --jit -- butterfly out
-              "$ACVM" run "$SRC" -O3 --jit -- mandel 0 mandel_butterfly_dir || true
               ;;
           esac
           ls -la out
@@ -220,7 +165,7 @@ jobs:
           path: out/
 
   publish:
-    needs: [prepare, render]
+    needs: [prepare, render, bench_report]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -232,7 +177,7 @@ jobs:
           path: out
       - uses: actions/download-artifact@v4
         with:
-          name: forge-toolchain
+          name: tier-summary
           path: tc_dl
 
       - name: Build manifest and commit results to main

@@ -134,11 +134,11 @@ function fcos(double x):double {
 }
 
 function hash01(int a, int b, int c):double {
-    int64 h = ((a as int64) * 374761393i64) ^ ((b as int64) * 668265263i64) ^ ((c as int64) * 1442695041i64);
-    h = h ^ (h >> 13);
-    h = h * 1274126177i64;
-    h = h ^ (h >> 16);
-    return (((h >> 11) & 1048575i64) as double) * 0.00000095367431640625;
+    int64 h = ((a as int64) & 65535i64) * 374761i64 + ((b as int64) & 65535i64) * 668265i64 + ((c as int64) & 65535i64) * 144269i64;
+    h = (h ^ (h >> 11)) & 1048575i64;
+    h = (h * 48271i64) & 1048575i64;
+    h = (h ^ (h >> 7)) & 1048575i64;
+    return (h as double) * 0.00000095367431640625;
 }
 
 // Canonical Mandelbox Euclidean distance estimator (box fold, sphere fold, scale-rotate translate).
@@ -594,223 +594,58 @@ function rk4Step(ptr double s, double dt):void {
 }
 
 function runButterfly(string outPath, double epsRad):void {
-    // Double pendulum, RK4 integrator: 145 deg, 10 deg, perturbation epsRad on theta1 of B.
+    removeFile(outPath);
     double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
     double b[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
     b[0] = b[0] + epsRad;
     double dt = 0.0015;
-    int steps = 5600;       // 8.4 seconds simulated
-    int stride = 6;         // record every 6 steps -> 50 samples/sec, 934 frames
-    string sA = "";
-    string sB = "";
-    string sSep = "";
+    int steps = 5600;
+    int stride = 6;
     int frame = 0;
+    appendTextFile(outPath, "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"a\":[");
     for (int st = 0; st <= steps; st++) {
         if (st % stride == 0) {
-            if (frame > 0) { sA += ","; sB += ","; sSep += ","; }
-            // A: (x1,y1,x2,y2); B: (x1,y1,x2,y2)
+            if (frame > 0) { appendTextFile(outPath, ","); }
             double ax1 = fsin(a[0]); double ay1 = 0.0 - fcos(a[0]);
             double ax2 = ax1 + fsin(a[2]); double ay2 = ay1 - fcos(a[2]);
-            double bx1 = fsin(b[0]); double by1 = 0.0 - fcos(b[0]);
-            double bx2 = bx1 + fsin(b[2]); double by2 = by1 - fcos(b[2]);
-            sA += "[" + ftoa(ax1) + "," + ftoa(ay1) + "," + ftoa(ax2) + "," + ftoa(ay2) + "]";
-            sB += "[" + ftoa(bx1) + "," + ftoa(by1) + "," + ftoa(bx2) + "," + ftoa(by2) + "]";
-            double dx = ax2 - bx2;
-            double dy = ay2 - by2;
-            double sep = fsqrt(dx * dx + dy * dy);
-            sSep += ftoa(sep);
+            string row = "[" + ftoa(ax1) + "," + ftoa(ay1) + "," + ftoa(ax2) + "," + ftoa(ay2) + "]";
+            appendTextFile(outPath, row);
             frame++;
         }
         rk4Step(#a[0], dt);
         rk4Step(#b[0], dt);
     }
-    string js = "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"frames\":" + itoa(frame, 10) + ",\"a\":[" + sA + "],\"b\":[" + sB + "],\"sep\":[" + sSep + "]}";
-    if (writeTextFile(outPath, js) <= 0) { trap("failed to write json"); }
-    eof: pass;
-}
-
-// Compute Mandelbox still or frame: presets:
-// 0 = Obsidian Gold Citadel, 1 = Glass Nebula Temple, 2 = Infinite Corridor Abyss,
-// 3 = Frozen Cathedral, 4..15 = rotation orbit frames
-function outDirParent(string prefix):string {
-    int pos = lastIndexOf(prefix, "/");
-    if (pos < 0) { return "."; }
-    return substring(prefix, 0, pos);
-}
-
-
-// Render double pendulum trajectories onto a dark canvas in pure Axiom (line drawing + glow)
-double gAX[2000];
-double gAY[2000];
-double gBX[2000];
-double gBY[2000];
-
-function plotDot(int x, int y, double r, double g, double b):void {
-    if (x < 2 || y < 2 || x >= gW - 2 || y >= gH - 2) { return; }
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            int w = 3;
-            if (dx == 0 && dy == 0) { w = 8; }
-            else if (dx == 0 || dy == 0) { w = 4; }
-            int idx = ((y + dy) * gW + (x + dx)) * 3;
-            double nr = @(gOutBuf + idx) as double + r * w * 18.0;
-            double ng = @(gOutBuf + idx + 1) as double + g * w * 18.0;
-            double nb = @(gOutBuf + idx + 2) as double + b * w * 18.0;
-            if (nr > 255.0) { nr = 255.0; }
-            if (ng > 255.0) { ng = 255.0; }
-            if (nb > 255.0) { nb = 255.0; }
-            @(gOutBuf + idx) = (nr as int) as unsigned int8;
-            @(gOutBuf + idx + 1) = (ng as int) as unsigned int8;
-            @(gOutBuf + idx + 2) = (nb as int) as unsigned int8;
+    appendTextFile(outPath, "],\"b\":[");
+    a[0] = 2.5307274153917776; a[1] = 0.0; a[2] = 0.17453292519943295; a[3] = 0.0;
+    b[0] = a[0] + epsRad; b[1] = 0.0; b[2] = a[2]; b[3] = 0.0;
+    for (int st = 0; st <= steps; st++) {
+        if (st % stride == 0) {
+            if (st > 0) { appendTextFile(outPath, ","); }
+            double bx1 = fsin(b[0]); double by1 = 0.0 - fcos(b[0]);
+            double bx2 = bx1 + fsin(b[2]); double by2 = by1 - fcos(b[2]);
+            string row = "[" + ftoa(bx1) + "," + ftoa(by1) + "," + ftoa(bx2) + "," + ftoa(by2) + "]";
+            appendTextFile(outPath, row);
         }
+        rk4Step(#b[0], dt);
     }
-    eof: pass;
-}
-
-function drawLine(int x0, int y0, int x1, int y1, double r, double g, double b):void {
-    int dx = x1 - x0;
-    if (dx < 0) { dx = 0 - dx; }
-    int dy = y1 - y0;
-    if (dy < 0) { dy = 0 - dy; }
-    int steps = dx;
-    if (dy > steps) { steps = dy; }
-    if (steps < 1) { steps = 1; }
-    for (int i = 0; i <= steps; i++) {
-        int x = x0 + (x1 - x0) * i / steps;
-        int y = y0 + (y1 - y0) * i / steps;
-        if (x >= 1 && y >= 1 && x < gW - 1 && y < gH - 1) {
-            int idx = (y * gW + x) * 3;
-            double nr = (@(gOutBuf + idx) as double) + r * 40.0;
-            double ng = (@(gOutBuf + idx + 1) as double) + g * 40.0;
-            double nb = (@(gOutBuf + idx + 2) as double) + b * 40.0;
-            if (nr > 255.0) { nr = 255.0; }
-            if (ng > 255.0) { ng = 255.0; }
-            if (nb > 255.0) { nb = 255.0; }
-            @(gOutBuf + idx) = (nr as int) as unsigned int8;
-            @(gOutBuf + idx + 1) = (ng as int) as unsigned int8;
-            @(gOutBuf + idx + 2) = (nb as int) as unsigned int8;
-        }
-    }
-    eof: pass;
-}
-
-function renderButterflyPoster(string outPrefix, double epsRad):void {
-    gW = 1200; gH = 750;
-    ptr unsigned int8 buf = alloc(gW * gH * 3) as ptr unsigned int8;
-    for (int i = 0; i < gW * gH * 3; i += 3) {
-        int y = i / (gW * 3);
-        int c = 8 + (y * 10) / gH;
-        @(buf + i) = c as unsigned int8;
-        @(buf + i + 1) = (c + 3) as unsigned int8;
-        @(buf + i + 2) = (c + 12) as unsigned int8;
-    }
-    gOutBuf = buf;
-
-    double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
-    double b[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
-    b[0] = b[0] + epsRad;
-    double dt = 0.0015;
-    double cx = 600.0; double cy = 375.0; double scale = 165.0;
-    int nPts = 1400;
-    int m = 0;
-    for (int st = 0; st < 8400; st++) {
-        if (st % 6 == 0 && m < nPts) {
-            double ax2 = fsin(a[0]) + fsin(a[2]);
-            double ay2 = (0.0 - fcos(a[0])) - fcos(a[2]);
-            double bx2 = fsin(b[0]) + fsin(b[2]);
-            double by2 = (0.0 - fcos(b[0])) - fcos(b[2]);
-            int pxA = (cx + ax2 * scale) as int;
-            int pyA = (cy - ay2 * scale) as int;
-            int pxB = (cx + bx2 * scale) as int;
-            int pyB = (cy - by2 * scale) as int;
-            double frac = (m as double) / (nPts as double);
-            if (m > 0) {
-                // Universe A: electric cyan; Universe B: molten coral — only overlap where identical
-                drawLine(gAX[m - 1] as int, gAY[m - 1] as int, pxA, pyA, 0.18 + 0.5 * frac, 0.75, 1.0);
-                drawLine(gBX[m - 1] as int, gBY[m - 1] as int, pxB, pyB, 1.0, 0.32 * (0.3 + 0.7 * frac), 0.28 + 0.5 * (1.0 - frac));
-            }
-            gAX[m] = pxA as double; gAY[m] = pyA as double;
-            gBX[m] = pxB as double; gBY[m] = pyB as double;
-            m++;
+    appendTextFile(outPath, "],\"sep\":[");
+    a[0] = 2.5307274153917776; a[1] = 0.0; a[2] = 0.17453292519943295; a[3] = 0.0;
+    b[0] = a[0] + epsRad; b[1] = 0.0; b[2] = a[2]; b[3] = 0.0;
+    int idx = 0;
+    for (int st = 0; st <= steps; st++) {
+        if (st % stride == 0) {
+            if (idx > 0) { appendTextFile(outPath, ","); }
+            double ddx = (fsin(a[0]) + fsin(a[2])) - (fsin(b[0]) + fsin(b[2]));
+            double ddy = ((0.0 - fcos(a[0])) - fcos(a[2])) - ((0.0 - fcos(b[0])) - fcos(b[2]));
+            appendTextFile(outPath, ftoa(fsqrt(ddx * ddx + ddy * ddy)));
+            idx++;
         }
         rk4Step(#a[0], dt);
         rk4Step(#b[0], dt);
     }
-    writePng(outPrefix + ".png", gW, gH, buf);
-    free(buf);
+    appendTextFile(outPath, "]}");
     eof: pass;
 }
-
-function applyBoxPreset(int presetId):void {
-    if (presetId == 0) {
-        gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
-        gRotA = 0.55; gRotB = 0.25;
-        gCamX = 0.2; gCamY = 0.0 - 1.5; gCamZ = 4.7;
-        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
-        gFov = 1.15; gHue = 0.04; gGlass = 0; gMaxSteps = 115;
-    } else if (presetId == 1) {
-        gScale = 0.0 - 2.1; gMinR = 0.52; gIterations = 11;
-        gRotA = 0.95; gRotB = 0.0 - 0.28;
-        gCamX = 1.2; gCamY = 0.0 - 1.2; gCamZ = 4.9;
-        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
-        gFov = 1.12; gHue = 0.22; gGlass = 1; gMaxSteps = 115;
-    } else if (presetId == 2) {
-        gScale = 0.0 - 1.75; gMinR = 0.5; gIterations = 13;
-        gRotA = 0.0; gRotB = 0.0;
-        gCamX = 0.15; gCamY = 0.0 - 0.12; gCamZ = 4.8;
-        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
-        gFov = 1.38; gHue = 0.05; gGlass = 0; gMaxSteps = 150;
-    } else if (presetId == 3) {
-        gScale = 0.0 - 1.85; gMinR = 0.48; gIterations = 11;
-        gRotA = 0.0 - 0.55; gRotB = 0.58;
-        gCamX = 2.6; gCamY = 0.0 - 0.8; gCamZ = 4.6;
-        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
-        gFov = 1.18; gHue = 0.35; gGlass = 2; gMaxSteps = 120;
-    } else {
-        int k = presetId - 4;
-        double ang = (k as double) * 0.7853981633974483;
-        gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
-        gRotA = 0.55 + ang; gRotB = 0.25 + 0.08 * fsin(ang * 2.0);
-        gCamX = 0.2; gCamY = 0.0 - 1.5; gCamZ = 4.7;
-        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
-        gFov = 1.15; gHue = 0.04; gGlass = 0; gMaxSteps = 105;
-    }
-    gCosA = fcos(gRotA);
-    gSinA = fsin(gRotA);
-    gCosB = fcos(gRotB);
-    gSinB = fsin(gRotB);
-    eof: pass;
-}
-
-function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int spp, bool writePngFile):void {
-    applyBoxPreset(presetId);
-    gW = W; gH = H; gSPP = spp;
-    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
-    gOutBuf = buf;
-    int64 t0 = timeMonotonicNs();
-    parallelFor(0, H, boxRowWorker);
-    int64 t1 = timeMonotonicNs();
-    double ms = ((t1 - t0) as double) / 1000000.0;
-    if (writePngFile) {
-        if (writePng(outPrefix + ".png", W, H, buf) <= 0) {
-            trap("failed to write Mandelbox PNG");
-        }
-    }
-    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"spp\":" + itoa(spp, 10) + ",\"ms\":" + ftoa(ms) + "}";
-    writeTextFile(outPrefix + ".json", st);
-    free(buf);
-    eof: pass;
-}
-
-function runTierBench(string outPrefix, int W, int H, int spp):void {
-    renderMandelboxPreset(outPrefix, 0, W, H, spp, true);
-    eof: pass;
-}
-
-double gCenterX = 0.0 - 0.743643887037151;
-double gCenterY = 0.13182590420533;
-double gSpan = 0.0025;
-int gFractalIter = 900;
 
 function renderMandelbrot(string outPrefix, double cx, double cy, double span, int iters, int W, int H):void {
     gW = W; gH = H;

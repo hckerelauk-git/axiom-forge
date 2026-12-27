@@ -1,0 +1,33 @@
+function cmpTest(double x):double {
+    if (x < 0.0 - 3.141592653589793) {
+        return x + 6.283185307179586;
+    }
+    if (x > 3.141592653589793) {
+        return x - 6.283185307179586;
+    }
+    return x;
+}
+
+function cmpBool(double x):int {
+    if (x < 0.0 - 3.141592653589793) { return 1; }
+    if (x > 3.141592653589793) { return 2; }
+    return 0;
+}
+
+function cmpTemp(double x):int {
+    double negPi = 0.0 - 3.141592653589793;
+    bool b1 = (x < negPi);
+    bool b2 = (x > 3.141592653589793);
+    int r = 0;
+    if (b1) { r = 10; }
+    if (b2) { r = r + 20; }
+    return r;
+}
+
+function main():void {
+    print("x=2.53 cmpTest=" + cmpTest(2.5307274153917776) + " cmpBool=" + cmpBool(2.5307274153917776) + " cmpTemp=" + cmpTemp(2.5307274153917776) + "\n");
+    print("x=0.5  cmpTest=" + cmpTest(0.5) + " cmpBool=" + cmpBool(0.5) + " cmpTemp=" + cmpTemp(0.5) + "\n");
+    print("x=-4.0 cmpTest=" + cmpTest(0.0 - 4.0) + " cmpBool=" + cmpBool(0.0 - 4.0) + " cmpTemp=" + cmpTemp(0.0 - 4.0) + "\n");
+    print("x=4.0  cmpTest=" + cmpTest(4.0) + " cmpBool=" + cmpBool(4.0) + " cmpTemp=" + cmpTemp(4.0) + "\n");
+    eof: pass;
+}

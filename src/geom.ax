@@ -178,7 +178,7 @@ function tracePixel(int px, int py, int W, int H, int spp, ptr unsigned int8 rgb
                 if (t > 30.0) { break; }
             }
 
-            if (!hit) {
+            if (hit == false) {
                 background(dx, dy, dz, #bg[0]);
                 rAcc += tR * bg[0];
                 gAcc += tG * bg[1];

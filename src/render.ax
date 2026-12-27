@@ -635,78 +635,78 @@ function private magneticRowWorker(int row):int {
 
 // ── Three-body butterfly effect: two universes differing by 1e-6 in one velocity ──
 // Figure-8 periodic orbit (Simo / Chenciner-Montgomery) + tiny perturbation.
-function void runThreeBody(string outPath, double eps) {
-    int N = 3600;
-    double x0 = -0.97000436; double y0 = 0.24308753;
-    double vx0 = 0.4662036850; double vy0 = 0.4323657300;
-    double ax[3] = {x0, -x0, 0.0};
-    double ay[3] = {y0, -y0, 0.0};
-    double avx[3] = {-vx0, -vx0, 2.0 * vx0};
-    double avy[3] = {-vy0, -vy0, 2.0 * vy0};
-    double dt = 0.0025;
-    double soft = 0.01;
+function void pendulumDeriv(ptr double s, ptr double out) {
+    double t1 = @(s);
+    double w1 = @(s + 1);
+    double t2 = @(s + 2);
+    double w2 = @(s + 3);
+    double d = t1 - t2;
+    double sd = fsin(d);
+    double cd = fcos(d);
+    double L1 = 1.0;
+    double L2 = 1.0;
+    double g = 9.81;
+    double den = 3.0 - fcos(2.0 * d);
+    double a1 = (-3.0 * g * fsin(t1) - g * fsin(t1 - 2.0 * t2) - 2.0 * sd * (w2 * w2 * L2 + w1 * w1 * L1 * cd)) / (L1 * den);
+    double a2 = (2.0 * sd * (2.0 * w1 * w1 * L1 + 2.0 * g * fcos(t1) + w2 * w2 * L2 * cd)) / (L2 * den);
+    @(out) = w1;
+    @(out + 1) = a1;
+    @(out + 2) = w2;
+    @(out + 3) = a2;
+    eof: pass;
+}
 
+function void rk4Step(ptr double s, double dt) {
+    double k1[4];
+    double k2[4];
+    double k3[4];
+    double k4[4];
+    double tmp[4];
+    pendulumDeriv(s, #k1[0]);
+    for (int i = 0; i < 4; i++) { @(tmp + i) = @(s + i) + 0.5 * dt * k1[i]; }
+    pendulumDeriv(#tmp[0], #k2[0]);
+    for (int i = 0; i < 4; i++) { @(tmp + i) = @(s + i) + 0.5 * dt * k2[i]; }
+    pendulumDeriv(#tmp[0], #k3[0]);
+    for (int i = 0; i < 4; i++) { @(tmp + i) = @(s + i) + dt * k3[i]; }
+    pendulumDeriv(#tmp[0], #k4[0]);
+    for (int i = 0; i < 4; i++) {
+        @(s + i) = @(s + i) + (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+    }
+    eof: pass;
+}
+
+function void runButterfly(string outPath, double epsRad) {
+    // Double pendulum, RK4 integrator: 145 deg, 10 deg, perturbation epsRad on theta1 of B.
+    double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    double b[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    b[0] = b[0] + epsRad;
+    double dt = 0.0015;
+    int steps = 5600;       // 8.4 seconds simulated
+    int stride = 6;         // record every 6 steps -> 50 samples/sec, 934 frames
     string sA = "";
     string sB = "";
-    double state[24];
-    for (int i = 0; i < 3; i++) {
-        state[i * 4] = ax[i]; state[i * 4 + 1] = ay[i];
-        state[i * 4 + 2] = avx[i]; state[i * 4 + 3] = avy[i];
-        state[12 + i * 4] = ax[i]; state[12 + i * 4 + 1] = ay[i];
-        state[12 + i * 4 + 2] = avx[i]; state[12 + i * 4 + 3] = avy[i];
-    }
-    state[12 + 6] = state[12 + 6] + eps;
-
-    for (int step = 0; step < N; step++) {
-        if (step > 0) { sA += ","; sB += ","; }
-        sA += "[";
-        sB += "[";
-        for (int i = 0; i < 3; i++) {
-            if (i > 0) { sA += ","; sB += ","; }
-            sA += "[" + ftoa(state[i * 4] * 1.6) + "," + ftoa(state[i * 4 + 1] * 1.6) + "]";
-            sB += "[" + ftoa(state[12 + i * 4] * 1.6) + "," + ftoa(state[12 + i * 4 + 1] * 1.6) + "]";
+    string sSep = "";
+    int frame = 0;
+    for (int st = 0; st <= steps; st++) {
+        if (st % stride == 0) {
+            if (frame > 0) { sA += ","; sB += ","; sSep += ","; }
+            // A: (x1,y1,x2,y2); B: (x1,y1,x2,y2)
+            double ax1 = fsin(a[0]); double ay1 = -fcos(a[0]);
+            double ax2 = ax1 + fsin(a[2]); double ay2 = ay1 - fcos(a[2]);
+            double bx1 = fsin(b[0]); double by1 = -fcos(b[0]);
+            double bx2 = bx1 + fsin(b[2]); double by2 = by1 - fcos(b[2]);
+            sA += "[" + ftoa(ax1) + "," + ftoa(ay1) + "," + ftoa(ax2) + "," + ftoa(ay2) + "]";
+            sB += "[" + ftoa(bx1) + "," + ftoa(by1) + "," + ftoa(bx2) + "," + ftoa(by2) + "]";
+            double dx = ax2 - bx2;
+            double dy = ay2 - by2;
+            double sep = fsqrt(dx * dx + dy * dy);
+            sSep += ftoa(sep);
+            frame++;
         }
-        sA += "]"; sB += "]";
-        // Velocity Verlet for universe A and universe B
-        for (int u = 0; u < 2; u++) {
-            int off = u * 12;
-            double acc[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-            for (int i = 0; i < 3; i++) {
-                for (int j = i + 1; j < 3; j++) {
-                    double dx = state[off + j * 4] - state[off + i * 4];
-                    double dy = state[off + j * 4 + 1] - state[off + i * 4 + 1];
-                    double r2 = dx * dx + dy * dy + soft;
-                    double invR = 1.0 / fsqrt(r2);
-                    double f = invR / r2;
-                    acc[i * 2] += f * dx; acc[i * 2 + 1] += f * dy;
-                    acc[j * 2] -= f * dx; acc[j * 2 + 1] -= f * dy;
-                }
-            }
-            for (int i = 0; i < 3; i++) {
-                state[off + i * 4 + 2] += 0.5 * dt * acc[i * 2];
-                state[off + i * 4 + 3] += 0.5 * dt * acc[i * 2 + 1];
-                state[off + i * 4] += dt * state[off + i * 4 + 2];
-                state[off + i * 4 + 1] += dt * state[off + i * 4 + 3];
-            }
-            for (int k = 0; k < 6; k++) { acc[k] = 0.0; }
-            for (int i = 0; i < 3; i++) {
-                for (int j = i + 1; j < 3; j++) {
-                    double dx = state[off + j * 4] - state[off + i * 4];
-                    double dy = state[off + j * 4 + 1] - state[off + i * 4 + 1];
-                    double r2 = dx * dx + dy * dy + soft;
-                    double invR = 1.0 / fsqrt(r2);
-                    double f = invR / r2;
-                    acc[i * 2] += f * dx; acc[i * 2 + 1] += f * dy;
-                    acc[j * 2] -= f * dx; acc[j * 2 + 1] -= f * dy;
-                }
-            }
-            for (int i = 0; i < 3; i++) {
-                state[off + i * 4 + 2] += 0.5 * dt * acc[i * 2];
-                state[off + i * 4 + 3] += 0.5 * dt * acc[i * 2 + 1];
-            }
-        }
+        rk4Step(#a[0], dt);
+        rk4Step(#b[0], dt);
     }
-    string js = "{\"eps\":" + ftoa(eps) + ",\"dt\":" + ftoa(dt) + ",\"steps\":" + itoa(N, 10) + ",\"a\":[" + sA + "],\"b\":[" + sB + "]}";
+    string js = "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"frames\":" + itoa(frame, 10) + ",\"a\":[" + sA + "],\"b\":[" + sB + "],\"sep\":[" + sSep + "]}";
     writeTextFile(outPath, js);
     eof: pass;
 }
@@ -848,7 +848,7 @@ function main():void {
         double rot = (v as double) * 0.35;
         renderMagnetic(outDir + "/mag_" + itoa(v, 10), rot, 900, 560);
     } else if (mode == "threebody") {
-        runThreeBody(outDir + "/threebody.json", 0.000001);
+        runButterfly(outDir + "/butterfly.json", 0.0001);
     } else if (mode == "bench") {
         runTierBench(outDir + "/" + argAt(2), 480, 300, 3);
     }

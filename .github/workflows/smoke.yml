@@ -16,26 +16,38 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: repo
-      - name: Clone ACVM
+
+      - name: Install llvm-mingw and checkout ACVM
         shell: bash
         run: |
+          set -e
+          curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
+          unzip -q llvm-mingw.zip -d $RUNNER_TEMP
+          echo "LLVM_MINGW=$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64" >> $GITHUB_ENV
           git clone https://github.com/terr1es/ACVM.git acvm
           cd acvm
           git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
-      - name: Build ACVM (MSVC Release)
+
+      - name: Build ACVM with Clang (MinGW Ninja)
         shell: bash
         run: |
+          set -e
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          which clang++ ninja || true
           cd acvm
-          cmake -S . -B build -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
-          cmake --build build --config Release --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel -j 4
-          ls build/bin/Release || ls build/Release || ls build/bin
+          if which ninja >/dev/null 2>&1; then GEN="Ninja"; else GEN="MinGW Makefiles"; fi
+          echo "Generator: $GEN"
+          cmake -S . -B build -G "$GEN" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel
+          ls -la build/bin
+
       - name: Selftest PNG + JIT lowering diagnostics
         shell: bash
         run: |
           cp repo/src/*.ax acvm/
           cd acvm
-          ACVM="$(find build -name acvm.exe | head -n 1)"
-          echo "Using $ACVM"
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          ACVM="$(pwd)/build/bin/acvm.exe"
           echo "=== SEMA CHECK ==="
           "$ACVM" check selftest.ax
           "$ACVM" check render.ax
@@ -44,12 +56,15 @@ jobs:
           echo "=== SELFTEST JIT ==="
           "$ACVM" run selftest.ax -O3 --jit
           echo "=== JIT STATS (render small) ==="
-          ACVM_JIT_DEBUG=1 "$ACVM" run render.ax -O3 --jit --stats-jit -- box smoke_out 0 96 64 1 2>&1 | tail -n 80
+          "$ACVM" run render.ax -O3 --jit --stats-jit --stats -- box smoke_out 0 120 80 1 > jit_run.log 2>&1 || { cat jit_run.log; exit 1; }
+          tail -n 60 jit_run.log
           echo "=== LIST ==="
           ls -la smoke_out
+
       - uses: actions/upload-artifact@v4
         with:
           name: smoke-artifacts
           path: |
             acvm/smoke_out/
             acvm/selftest_roundtrip.png
+            acvm/jit_run.log

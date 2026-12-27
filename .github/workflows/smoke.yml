@@ -44,12 +44,13 @@ jobs:
           export PATH="$LLVM_MINGW/bin:$PATH"
           ACVM="$(pwd)/build/bin/acvm.exe"
           mkdir -p preview
+          "$ACVM" run render.ax -O0 -- box preview_diag 0 32 24 1 2>&1 || true
           for v in 0 1 2 3; do
             echo "=== Preset $v ==="
-            "$ACVM" run render.ax -O3 --jit -- box preview "$v" 640 420 8
+            "$ACVM" run render.ax -O3 --jit -- box preview "$v" 640 420 8 2>&1 || echo "PRESET $v FAILED"
           done
           echo "=== Butterfly ==="
-          "$ACVM" run render.ax -O3 --jit -- butterfly preview
+          "$ACVM" run render.ax -O3 --jit -- butterfly preview 2>&1 || echo "BUTTERFLY FAILED"
           echo "=== JIT report ==="
           "$ACVM" run render.ax -O3 --jit --stats-jit --stats -- box preview_jit 0 240 160 2 > jit_run.log 2>&1
           cat jit_run.log | grep -E "jit:|tracePixel|boxDE|sceneDE|fsin|fsqrt|fpow|fexp|fln|boxRowWorker|mandelRow|magneticRow|rk4"

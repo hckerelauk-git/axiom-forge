@@ -52,7 +52,7 @@ function fsqrt(double x):double {
     if (x <= 1e-30) { return 0.0; }
     double g = x;
     if (x > 4.0) {
-        FBits fb = {0.0, 0};
+        FBits fb = {0};
         fb.f = x;
         fb.i = (fb.i >> 1) + 0x1FF8000000000000;
         g = fb.f;
@@ -64,7 +64,7 @@ function fsqrt(double x):double {
 }
 
 function fln(double x):double {
-    FBits fb = {0.0, 0};
+    FBits fb = {0};
     fb.f = x;
     int e = (((fb.i >> 52) & 2047) - 1023) as int;
     fb.i = (fb.i & 0x000FFFFFFFFFFFFF) | 0x3FF0000000000000;
@@ -101,7 +101,7 @@ function fexp(double x):double {
     s = 0.5 + r * s;
     s = 1.0 + r * s;
     s = 1.0 + r * s;
-    FBits fb = {0.0, 0};
+    FBits fb = {0};
     fb.i = (((k + 1023) as int64) & 2047) << 52;
     return s * fb.f;
 }
@@ -803,6 +803,42 @@ function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int
 
 function runTierBench(string outPrefix, int W, int H, int spp):void {
     renderMandelboxPreset(outPrefix, 0, W, H, spp, true);
+    eof: pass;
+}
+
+double gCenterX = 0.0 - 0.743643887037151;
+double gCenterY = 0.13182590420533;
+double gSpan = 0.0025;
+int gFractalIter = 900;
+
+function renderMandelbrot(string outPrefix, double cx, double cy, double span, int iters, int W, int H):void {
+    gW = W; gH = H;
+    gCenterX = cx; gCenterY = cy; gSpan = span; gFractalIter = iters;
+    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
+    gOutBuf = buf;
+    int64 t0 = timeMonotonicNs();
+    parallelFor(0, H, mandelRowWorker);
+    int64 t1 = timeMonotonicNs();
+    double ms = ((t1 - t0) as double) / 1000000.0;
+    writePng(outPrefix + ".png", W, H, buf);
+    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"iterations\":" + itoa(iters, 10) + ",\"span\":" + ftoa(span) + ",\"ms\":" + ftoa(ms) + "}";
+    writeTextFile(outPrefix + ".json", st);
+    free(buf);
+    eof: pass;
+}
+
+function renderMagnetic(string outPrefix, double rotA, int W, int H):void {
+    gW = W; gH = H; gRotA = rotA;
+    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
+    gOutBuf = buf;
+    int64 t0 = timeMonotonicNs();
+    parallelFor(0, H, magneticRowWorker);
+    int64 t1 = timeMonotonicNs();
+    double ms = ((t1 - t0) as double) / 1000000.0;
+    writePng(outPrefix + ".png", W, H, buf);
+    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"ms\":" + ftoa(ms) + "}";
+    writeTextFile(outPrefix + ".json", st);
+    free(buf);
     eof: pass;
 }
 

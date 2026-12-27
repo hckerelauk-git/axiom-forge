@@ -1,0 +1,142 @@
+import (io);
+
+function private crc32Step(int crc, int byte):int {
+    crc = crc ^ (byte & 255);
+    for (int k = 0; k < 8; k++) {
+        if ((crc & 1) != 0) {
+            crc = (crc >> 1) ^ 0xEDB88320;
+        } else {
+            crc = crc >> 1;
+        }
+    }
+    return crc;
+}
+
+
+function private adler32(ptr unsigned int8 data, int length):int {
+    int a = 1;
+    int b = 0;
+    for (int i = 0; i < length; i++) {
+        a = (a + (@(data + i) as int)) % 65521;
+        b = (b + a) % 65521;
+    }
+    return b * 65536 + a;
+}
+
+function private putBE32(ptr unsigned int8 out, int at, int value):void {
+    @(out + at) = ((value >> 24) & 255) as unsigned int8;
+    @(out + at + 1) = ((value >> 16) & 255) as unsigned int8;
+    @(out + at + 2) = ((value >> 8) & 255) as unsigned int8;
+    @(out + at + 3) = (value & 255) as unsigned int8;
+    eof: pass;
+}
+
+
+function writePng(string path, int width, int height, ptr unsigned int8 rgb):int {
+    int stride = width * 3 + 1;
+    int rawLen = stride * height;
+    ptr unsigned int8 raw = alloc(rawLen) as ptr unsigned int8;
+    for (int y = 0; y < height; y++) {
+        ptr unsigned int8 row = raw + y * stride;
+        @(row) = 1 as unsigned int8;
+        ptr unsigned int8 cur = rgb + y * width * 3;
+        for (int x = 0; x < width * 3; x++) {
+            int left = 0;
+            if (x >= 3) {
+                left = @(cur + x - 3) as int;
+            }
+            int val = (@(cur + x) as int) - left;
+            @(row + 1 + x) = (val & 255) as unsigned int8;
+        }
+    }
+
+    int blocks = (rawLen + 65534) / 65535;
+    int zLen = 2 + rawLen + blocks * 5 + 4;
+    ptr unsigned int8 z = alloc(zLen + 16) as ptr unsigned int8;
+    int zp = 0;
+    @(z + zp) = 0x78 as unsigned int8;
+    @(z + zp + 1) = 0x01 as unsigned int8;
+    zp += 2;
+    int pos = 0;
+    for (int b = 0; b < blocks; b++) {
+        int len = rawLen - pos;
+        if (len > 65535) { len = 65535; }
+        int last = 0;
+        if (b == blocks - 1) { last = 1; }
+        @(z + zp) = last as unsigned int8;
+        @(z + zp + 1) = (len & 255) as unsigned int8;
+        @(z + zp + 2) = ((len >> 8) & 255) as unsigned int8;
+        int nlen = (~len) & 65535;
+        @(z + zp + 3) = (nlen & 255) as unsigned int8;
+        @(z + zp + 4) = ((nlen >> 8) & 255) as unsigned int8;
+        zp += 5;
+        for (int k = 0; k < len; k++) {
+            @(z + zp) = @(raw + pos + k);
+            zp++;
+        }
+        pos += len;
+    }
+    putBE32(z, zp, adler32(raw, rawLen));
+    zp += 4;
+
+    int total = 8 + 12 + 13 + 12 + zp + 12 + 12;
+    ptr unsigned int8 png = alloc(total) as ptr unsigned int8;
+    @(png) = 137 as unsigned int8;
+    @(png + 1) = 80 as unsigned int8;
+    @(png + 2) = 78 as unsigned int8;
+    @(png + 3) = 71 as unsigned int8;
+    @(png + 4) = 13 as unsigned int8;
+    @(png + 5) = 10 as unsigned int8;
+    @(png + 6) = 26 as unsigned int8;
+    @(png + 7) = 10 as unsigned int8;
+
+    putBE32(png, 8, 13);
+    @(png + 12) = 73 as unsigned int8;
+    @(png + 13) = 72 as unsigned int8;
+    @(png + 14) = 68 as unsigned int8;
+    @(png + 15) = 82 as unsigned int8;
+    putBE32(png, 16, width);
+    putBE32(png, 20, height);
+    @(png + 24) = 8 as unsigned int8;
+    @(png + 25) = 2 as unsigned int8;
+    @(png + 26) = 0 as unsigned int8;
+    @(png + 27) = 0 as unsigned int8;
+    @(png + 28) = 0 as unsigned int8;
+    int ihdrCrc = -1;
+    for (int i = 12; i < 29; i++) {
+        ihdrCrc = crc32Step(ihdrCrc, @(png + i) as int);
+    }
+    putBE32(png, 29, ~ihdrCrc);
+
+    int idatLenPos = 33;
+    putBE32(png, idatLenPos, zp);
+    @(png + 37) = 73 as unsigned int8;
+    @(png + 38) = 68 as unsigned int8;
+    @(png + 39) = 65 as unsigned int8;
+    @(png + 40) = 84 as unsigned int8;
+    for (int i = 0; i < zp; i++) {
+        @(png + 41 + i) = @(z + i);
+    }
+    int idatCrc = -1;
+    for (int i = 37; i < 41 + zp; i++) {
+        idatCrc = crc32Step(idatCrc, @(png + i) as int);
+    }
+    int endPos = 41 + zp;
+    putBE32(png, endPos, idatCrc);
+    putBE32(png, endPos + 4, 0);
+    @(png + endPos + 8) = 73 as unsigned int8;
+    @(png + endPos + 9) = 69 as unsigned int8;
+    @(png + endPos + 10) = 78 as unsigned int8;
+    @(png + endPos + 11) = 68 as unsigned int8;
+    @(png + endPos + 12) = 174 as unsigned int8;
+    @(png + endPos + 13) = 66 as unsigned int8;
+    @(png + endPos + 14) = 96 as unsigned int8;
+    @(png + endPos + 15) = 130 as unsigned int8;
+
+    int written = writeTextFile(path, makeString(png as ptr char, total));
+    free(raw);
+    free(z);
+    free(png);
+    return written;
+    eof: pass;
+}

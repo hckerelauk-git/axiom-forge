@@ -1,0 +1,51 @@
+name: Axiom Smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Clone ACVM
+        shell: bash
+        run: |
+          git clone https://github.com/terr1es/ACVM.git acvm
+          cd acvm
+          git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
+      - name: Build ACVM (MSVC Release)
+        shell: bash
+        run: |
+          cd acvm
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake --build build --config Release --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel -j 4
+          ls build/Release
+      - name: Selftest PNG + JIT lowering diagnostics
+        shell: bash
+        run: |
+          cp repo/src/*.ax acvm/
+          cd acvm
+          echo "=== SEMA CHECK ==="
+          ./build/Release/acvm.exe check selftest.ax
+          ./build/Release/acvm.exe check render.ax
+          echo "=== SELFTEST O0 ==="
+          ./build/Release/acvm.exe run selftest.ax -O0
+          echo "=== SELFTEST JIT ==="
+          ./build/Release/acvm.exe run selftest.ax -O3 --jit
+          echo "=== JIT STATS (render small) ==="
+          ACVM_JIT_DEBUG=1 ./build/Release/acvm.exe run render.ax -O3 --jit --stats-jit -- box smoke_out 0 96 64 1 2>&1 | tail -n 80
+          echo "=== LIST ==="
+          ls -la smoke_out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke-artifacts
+          path: |
+            acvm/smoke_out/
+            acvm/selftest_roundtrip.png

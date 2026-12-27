@@ -1,0 +1,425 @@
+import ("pngio.ax");
+import (time);
+import (io);
+
+union FBits {
+    double f;
+    int64 i;
+};
+
+// ── Scene globals: written once on main thread before parallelFor, read-only in workers ──
+double gScale = 0.0 - 1.95;
+double gMinR = 0.6;
+double gCosA = 1.0;
+double gSinA = 0.0;
+double gCosB = 1.0;
+double gSinB = 0.0;
+double gRotA = 0.55;
+double gRotB = 0.25;
+double gCamX = 0.2;
+double gCamY = 0.0 - 1.5;
+double gCamZ = 4.7;
+double gLookX = 0.0;
+double gLookY = 0.0;
+double gLookZ = 0.0;
+double gHue = 0.04;
+double gFov = 1.15;
+int gGlass = 0;
+int gIterations = 10;
+int gMaxSteps = 115;
+int gW = 960;
+int gH = 600;
+int gSPP = 8;
+ptr unsigned int8 gOutBuf = null;
+
+function dabs(double x):double {
+    if (x < 0.0) { return 0.0 - x; }
+    return x;
+}
+
+function dmin(double a, double b):double {
+    if (a < b) { return a; }
+    return b;
+}
+
+function dmax(double a, double b):double {
+    if (a > b) { return a; }
+    return b;
+}
+
+// Newton-Raphson square root using IEEE-754 exponent bisection (pure arithmetic, JIT native).
+function fsqrt(double x):double {
+    if (x <= 1e-30) { return 0.0; }
+    double g = x;
+    if (x > 4.0) {
+        FBits fb = {0.0, 0};
+        fb.f = x;
+        fb.i = (fb.i >> 1) + 0x1FF8000000000000;
+        g = fb.f;
+    }
+    for (int i = 0; i < 5; i++) {
+        g = 0.5 * (g + x / g);
+    }
+    return g;
+}
+
+function fln(double x):double {
+    FBits fb = {0.0, 0};
+    fb.f = x;
+    int e = (((fb.i >> 52) & 2047) - 1023) as int;
+    fb.i = (fb.i & 0x000FFFFFFFFFFFFF) | 0x3FF0000000000000;
+    double m = fb.f;
+    if (m > 1.41421356) { m = m * 0.5; e += 1; }
+    double z = (m - 1.0) / (m + 1.0);
+    double z2 = z * z;
+    double s = 0.06666666666666667;
+    s = 0.07692307692307693 + z2 * s;
+    s = 0.09090909090909091 + z2 * s;
+    s = 0.1111111111111111 + z2 * s;
+    s = 0.14285714285714285 + z2 * s;
+    s = 0.2 + z2 * s;
+    s = 0.3333333333333333 + z2 * s;
+    s = 1.0 + z2 * s;
+    return 2.0 * z * s + (e as double) * 0.6931471805599453;
+}
+
+function fexp(double x):double {
+    if (x > 18.0) { x = 18.0; }
+    if (x < 0.0 - 18.0) { x = 0.0 - 18.0; }
+    double n = x * 1.4426950408889634;
+    int k = n as int;
+    if ((k as double) > n) { k -= 1; }
+    double r = x - (k as double) * 0.6931471805599453;
+    double s = 0.0000002755731922398589;
+    s = 0.000002755731922398589 + r * s;
+    s = 0.000024801587301587304 + r * s;
+    s = 0.0001984126984126984 + r * s;
+    s = 0.001388888888888889 + r * s;
+    s = 0.008333333333333333 + r * s;
+    s = 0.041666666666666664 + r * s;
+    s = 0.16666666666666666 + r * s;
+    s = 0.5 + r * s;
+    s = 1.0 + r * s;
+    s = 1.0 + r * s;
+    FBits fb = {0.0, 0};
+    fb.i = (((k + 1023) as int64) & 2047) << 52;
+    return s * fb.f;
+}
+
+function fpow(double x, double y):double {
+    if (x <= 0.0) { return 0.0; }
+    return fexp(y * fln(x));
+}
+
+function clamp01(double x):double {
+    if (x < 0.0) { return 0.0; }
+    if (x > 1.0) { return 1.0; }
+    return x;
+}
+
+function fsin(double x):double {
+    double pi = 3.141592653589793;
+    double twoPi = 6.283185307179586;
+    int turns = (x / twoPi) as int;
+    x = x - (turns as double) * twoPi;
+    if (x > pi) { x = x - twoPi; }
+    if (x < 0.0 - pi) { x = x + twoPi; }
+    double x2 = x * x;
+    double s = 1.0 - x2 * (0.16666666666666666 - x2 * (0.008333333333333333 - x2 * (0.0001984126984126984 - x2 * (0.000002755731922398589 - x2 * (0.000000025087355712987173 - x2 * 0.0000000002755731922398589)))));
+    return x * s;
+}
+
+function fcos(double x):double {
+    return fsin(x + 1.5707963267948966);
+}
+
+function hash01(int a, int b, int c):double {
+    int h = (a * 374761393 + b * 668265263 + c * 1442695041) & 2147483647;
+    h = ((h ^ (h >> 13)) * 1274126177) & 2147483647;
+    h = h ^ (h >> 16);
+    return ((h & 65535) as double) * 0.0000152587890625;
+}
+
+// Canonical Mandelbox Euclidean distance estimator (box fold, sphere fold, scale-rotate translate).
+function boxDE(double px, double py, double pz, ptr double info):double {
+    double x = px;
+    double y = py;
+    double z = pz;
+    double dr = 1.0;
+    double minR2 = gMinR * gMinR;
+    double scale = gScale;
+    double absScale = dabs(scale);
+    double trap = 1e9;
+    int i = 0;
+    while (i < gIterations) {
+        if (x > 1.0) { x = 2.0 - x; } else if (x < 0.0 - 1.0) { x = 0.0 - 2.0 - x; }
+        if (y > 1.0) { y = 2.0 - y; } else if (y < 0.0 - 1.0) { y = 0.0 - 2.0 - y; }
+        if (z > 1.0) { z = 2.0 - z; } else if (z < 0.0 - 1.0) { z = 0.0 - 2.0 - z; }
+        double r2 = x * x + y * y + z * z;
+        if (r2 < minR2) {
+            double k = 1.0 / minR2;
+            x *= k; y *= k; z *= k; dr *= k;
+        } else if (r2 < 1.0) {
+            double k = 1.0 / r2;
+            x *= k; y *= k; z *= k; dr *= k;
+        }
+        x = x * scale + px;
+        y = y * scale + py;
+        z = z * scale + pz;
+        dr = dr * absScale + 1.0;
+        double rr = x * x + y * y + z * z;
+        if (rr < trap) { trap = rr; }
+        i++;
+    }
+    double dist = fsqrt(x * x + y * y + z * z) / dabs(dr) * 0.75;
+    info[0] = fsqrt(trap);
+    info[1] = trap;
+    return dist;
+}
+
+function sceneDE(double px, double py, double pz, ptr double info):double {
+    double x1 = px * gCosA + pz * gSinA;
+    double z1 = (0.0 - px) * gSinA + pz * gCosA;
+    double x2 = x1 * gCosB - py * gSinB;
+    double y2 = x1 * gSinB + py * gCosB;
+    return boxDE(x2, y2, z1, info);
+}
+
+function normalize3(ptr double v):void {
+    double l = fsqrt(@(v) * @(v) + @(v + 1) * @(v + 1) + @(v + 2) * @(v + 2)) + 1e-30;
+    double inv = 1.0 / l;
+    @(v) = @(v) * inv;
+    @(v + 1) = @(v + 1) * inv;
+    @(v + 2) = @(v + 2) * inv;
+    eof: pass;
+}
+
+function calcNormal(double x, double y, double z, ptr double n):void {
+    double eps = 0.0014;
+    double s1[4] = {0.0, 0.0, 0.0, 0.0};
+    double s2[4] = {0.0, 0.0, 0.0, 0.0};
+    sceneDE(x + eps, y - eps, z - eps, #s1[0]);
+    sceneDE(x - eps, y + eps, z + eps, #s2[0]);
+    double a = s1[0] - s2[0];
+    sceneDE(x - eps, y - eps, z + eps, #s1[0]);
+    sceneDE(x + eps, y + eps, z - eps, #s2[0]);
+    double b = s1[0] - s2[0];
+    sceneDE(x - eps, y + eps, z - eps, #s1[0]);
+    sceneDE(x + eps, y - eps, z + eps, #s2[0]);
+    double c = s1[0] - s2[0];
+    sceneDE(x + eps, y + eps, z + eps, #s1[0]);
+    sceneDE(x - eps, y - eps, z - eps, #s2[0]);
+    double d = s1[0] - s2[0];
+    @(n) = a - b - c + d;
+    @(n + 1) = (0.0 - a) - b + c + d;
+    @(n + 2) = (0.0 - a) + b - c + d;
+    normalize3(n);
+    eof: pass;
+}
+
+function softShadow(double ox, double oy, double oz, double lx, double ly, double lz):double {
+    double t = 0.015;
+    double res = 1.0;
+    double info[4] = {0.0, 0.0, 0.0, 0.0};
+    for (int i = 0; i < 28; i++) {
+        double d = sceneDE(ox + lx * t, oy + ly * t, oz + lz * t, #info[0]);
+        if (d < 0.0005) { return 0.06; }
+        double s = 10.0 * d / t;
+        if (s < res) { res = s; }
+        t += dmax(d, 0.006);
+        if (t > 9.0) { break; }
+    }
+    return clamp01(res);
+}
+
+function calcAO(double x, double y, double z, double nx, double ny, double nz):double {
+    double occ = 0.0;
+    double sca = 1.0;
+    double info[4] = {0.0, 0.0, 0.0, 0.0};
+    for (int i = 1; i <= 3; i++) {
+        double hr = 0.045 * (i as double);
+        double d = sceneDE(x + nx * hr, y + ny * hr, z + nz * hr, #info[0]);
+        occ += (hr - d) * sca;
+        sca *= 0.62;
+    }
+    double ao = 1.0 - 3.6 * occ;
+    return dmax(0.12, dmin(1.0, ao));
+}
+
+function background(double dx, double dy, double dz, ptr double bg):void {
+    double gx = dx - 0.25;
+    double gy = dy - 0.32;
+    double glow = fexp((0.0 - 5.0) * (gx * gx + gy * gy));
+    double horiz = dmax(0.0, 0.2 - dabs(dy));
+    bg[0] = 0.005 + 0.075 * glow + 0.018 * horiz;
+    bg[1] = 0.007 + 0.042 * glow + 0.022 * horiz;
+    bg[2] = 0.016 + 0.028 * glow + 0.042 * horiz;
+    eof: pass;
+}
+
+function tracePixel(int px, int py, int W, int H, int spp, ptr unsigned int8 rgb):void {
+    double accR = 0.0;
+    double accG = 0.0;
+    double accB = 0.0;
+    double aspect = (W as double) / (H as double);
+
+    double fdir[3] = {gLookX - gCamX, gLookY - gCamY, gLookZ - gCamZ};
+    normalize3(#fdir[0]);
+    double fx = fdir[0]; double fy = fdir[1]; double fz = fdir[2];
+
+    double rvec[3] = {0.0 - fz, 0.0, fx};
+    normalize3(#rvec[0]);
+    double rx = rvec[0]; double ry = rvec[1]; double rz = rvec[2];
+
+    double uvec[3] = {(0.0 - rz) * fy, rz * fx - rx * fz, rx * fy};
+    normalize3(#uvec[0]);
+    double ux = uvec[0]; double uy = uvec[1]; double uz = uvec[2];
+
+    double lkx[3] = {0.55, 0.78, 0.42};
+    normalize3(#lkx[0]);
+    double lrx[3] = {0.0 - 0.72, 0.38, 0.0 - 0.62};
+    normalize3(#lrx[0]);
+    double lfx[3] = {0.1, 0.2, 0.97};
+    normalize3(#lfx[0]);
+
+    double lkxv = lkx[0]; double lkyv = lkx[1]; double lkz = lkx[2];
+    double lrxv = lrx[0]; double lryv = lrx[1]; double lrz = lrx[2];
+    double lfxv = lfx[0]; double lfyv = lfx[1]; double lfz = lfx[2];
+
+    double info[4] = {0.0, 0.0, 0.0, 0.0};
+    double norm[4] = {0.0, 0.0, 0.0, 0.0};
+    double bg[4] = {0.0, 0.0, 0.0, 0.0};
+
+    for (int s = 0; s < spp; s++) {
+        double jx = 0.5;
+        double jy = 0.5;
+        if (s > 0) {
+            jx = hash01(px * 7 + s, py * 13, s + 1);
+            jy = hash01(py * 11 + s, px * 17, s + 5);
+        }
+        double u = ((px as double) + jx) / (W as double) * 2.0 - 1.0;
+        double v = 1.0 - ((py as double) + jy) / (H as double) * 2.0;
+        u = u * aspect * gFov;
+        v = v * gFov;
+        double dvec[3] = {fx + rx * u + ux * v, fy + ry * u + uy * v, fz + rz * u + uz * v};
+        normalize3(#dvec[0]);
+        double dx = dvec[0]; double dy = dvec[1]; double dz = dvec[2];
+
+        double ox = gCamX; double oy = gCamY; double oz = gCamZ;
+        double rAcc = 0.0; double gAcc = 0.0; double bAcc = 0.0;
+        double tR = 1.0; double tG = 1.0; double tB = 1.0;
+
+        for (int b = 0; b < 3; b++) {
+            double t = 0.0;
+            bool hit = false;
+            for (int step = 0; step < gMaxSteps; step++) {
+                double d = sceneDE(ox + dx * t, oy + dy * t, oz + dz * t, #info[0]);
+                if (d < 0.0007 * (1.0 + t * 0.35)) { hit = true; break; }
+                t += d * 0.88;
+                if (t > 30.0) { break; }
+            }
+
+            if (!hit) {
+                background(dx, dy, dz, #bg[0]);
+                rAcc += tR * bg[0];
+                gAcc += tG * bg[1];
+                bAcc += tB * bg[2];
+                break;
+            }
+
+            double hx = ox + dx * t;
+            double hy = oy + dy * t;
+            double hz = oz + dz * t;
+            calcNormal(hx, hy, hz, #norm[0]);
+            double nx = norm[0]; double ny = norm[1]; double nz = norm[2];
+            double ndv = (0.0 - nx * dx) - ny * dy - nz * dz;
+            if (ndv < 0.0) { ndv = 0.0; }
+            double oneMinus = 1.0 - ndv;
+            double fres = 0.04 + 0.96 * fpow(oneMinus, 5.0);
+            double ao = calcAO(hx, hy, hz, nx, ny, nz);
+            double sh = softShadow(hx + nx * 0.004, hy + ny * 0.004, hz + nz * 0.004, lkxv, lkyv, lkz);
+
+            double ndlKey = dmax(0.0, nx * lkxv + ny * lkyv + nz * lkz);
+            double ndlRim = dmax(0.0, nx * lrxv + ny * lryv + nz * lrz);
+            double ndlFill = dmax(0.0, nx * lfxv + ny * lfyv + nz * lfz);
+
+            double hv[3] = {lkxv - dx, lkyv - dy, lkz - dz};
+            normalize3(#hv[0]);
+            double ndh = dmax(0.0, nx * hv[0] + ny * hv[1] + nz * hv[2]);
+            double spec = fpow(ndh, 36.0) * sh;
+
+            double trap = info[0];
+            double ph = trap * 0.85 + gHue;
+            double cr = 0.5 + 0.5 * fcos(6.28318 * ph);
+            double cg = 0.5 + 0.5 * fcos(6.28318 * (ph + 0.08));
+            double cb = 0.5 + 0.5 * fcos(6.28318 * (ph + 0.17));
+
+            double baseR = 0.06 + 0.94 * cr;
+            double baseG = 0.05 + 0.72 * cg;
+            double baseB = 0.04 + 0.45 * cb;
+            if (gGlass == 1) {
+                baseR = 0.12 + 0.78 * cg;
+                baseG = 0.25 + 0.75 * cb;
+                baseB = 0.45 + 0.55 * cr;
+            } else if (gGlass == 2) {
+                baseR = 0.08 + 0.35 * cr;
+                baseG = 0.35 + 0.65 * cg;
+                baseB = 0.22 + 0.5 * cb;
+            }
+
+            double sR = baseR * (0.06 + 1.45 * ndlKey * sh + 0.22 * ndlFill) * ao + spec * 0.85 + 0.30 * ndlRim * baseG * ao;
+            double sG = baseG * (0.07 + 1.25 * ndlKey * sh + 0.25 * ndlFill) * ao + spec * 0.76 + 0.42 * ndlRim * ao;
+            double sB = baseB * (0.08 + 1.05 * ndlKey * sh + 0.35 * ndlFill) * ao + spec * 0.62 + 0.85 * ndlRim * ao;
+
+            rAcc += tR * sR;
+            gAcc += tG * sG;
+            bAcc += tB * sB;
+
+            double refl = 0.10 + 0.42 * fres;
+            tR *= refl * (0.5 + 0.5 * baseR);
+            tG *= refl * (0.5 + 0.5 * baseG);
+            tB *= refl * (0.5 + 0.5 * baseB);
+
+            double dotdn = 2.0 * (dx * nx + dy * ny + dz * nz);
+            double rv[3] = {dx - dotdn * nx, dy - dotdn * ny, dz - dotdn * nz};
+            normalize3(#rv[0]);
+            ox = hx + nx * 0.004; oy = hy + ny * 0.004; oz = hz + nz * 0.004;
+            dx = rv[0]; dy = rv[1]; dz = rv[2];
+            if (tR + tG + tB < 0.025) { break; }
+        }
+
+        double mr = rAcc; double mg = gAcc; double mb = bAcc;
+        mr = (mr * (2.51 * mr + 0.03)) / (mr * (2.43 * mr + 0.59) + 0.14);
+        mg = (mg * (2.51 * mg + 0.03)) / (mg * (2.43 * mg + 0.59) + 0.14);
+        mb = (mb * (2.51 * mb + 0.03)) / (mb * (2.43 * mb + 0.59) + 0.14);
+        accR += fpow(clamp01(mr), 0.45454545454545453);
+        accG += fpow(clamp01(mg), 0.45454545454545453);
+        accB += fpow(clamp01(mb), 0.45454545454545453);
+    }
+
+    double invS = 1.0 / (spp as double);
+    int idx = (py * W + px) * 3;
+    int r8 = (accR * invS * 255.0 + 0.5) as int;
+    int g8 = (accG * invS * 255.0 + 0.5) as int;
+    int b8 = (accB * invS * 255.0 + 0.5) as int;
+    if (r8 > 255) { r8 = 255; }
+    if (g8 > 255) { g8 = 255; }
+    if (b8 > 255) { b8 = 255; }
+    if (r8 < 0) { r8 = 0; }
+    if (g8 < 0) { g8 = 0; }
+    if (b8 < 0) { b8 = 0; }
+    rgb[idx] = r8 as unsigned int8;
+    rgb[idx + 1] = g8 as unsigned int8;
+    rgb[idx + 2] = b8 as unsigned int8;
+    eof: pass;
+}
+
+function private boxRowWorker(int row):int {
+    ptr unsigned int8 rgb = gOutBuf;
+    for (int x = 0; x < gW; x++) {
+        tracePixel(x, row, gW, gH, gSPP, rgb);
+    }
+    return 0;
+    eof: pass;
+}
+

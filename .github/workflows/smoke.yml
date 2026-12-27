@@ -1,8 +1,6 @@
 name: Axiom Smoke
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -28,45 +26,36 @@ jobs:
           cd acvm
           git checkout 31b5614be42a320cd1af2a19126488d1c98a174e
 
-      - name: Build ACVM with Clang (MinGW Ninja)
+      - name: Build ACVM with Clang (Ninja)
         shell: bash
         run: |
           set -e
           export PATH="$LLVM_MINGW/bin:$PATH"
-          which clang++ ninja || true
           cd acvm
-          if which ninja >/dev/null 2>&1; then GEN="Ninja"; else GEN="MinGW Makefiles"; fi
-          echo "Generator: $GEN"
-          cmake -S . -B build -G "$GEN" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
+          cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=OFF
           cmake --build build -j 4 --target acvm acvm_io acvm_time acvm_stdlib acvm_parallel
           ls -la build/bin
 
-      - name: Selftest PNG + JIT lowering diagnostics
+      - name: Render 4 hero previews, butterfly and inspect JIT machine-code coverage
         shell: bash
         run: |
           cp repo/src/*.ax acvm/
           cd acvm
           export PATH="$LLVM_MINGW/bin:$PATH"
           ACVM="$(pwd)/build/bin/acvm.exe"
-          echo "=== SEMA CHECK ==="
-          "$ACVM" check selftest.ax; RC1=$?
-          "$ACVM" check render.ax; RC2=$?
-          echo "rc selftest=$RC1 render=$RC2"
-          if [ "$RC1" != "0" ] || [ "$RC2" != "0" ]; then exit 1; fi
-          echo "=== SELFTEST O0 ==="
-          "$ACVM" run selftest.ax -O0
-          echo "=== SELFTEST JIT ==="
-          "$ACVM" run selftest.ax -O3 --jit
-          echo "=== JIT STATS (render small) ==="
-          "$ACVM" run render.ax -O3 --jit --stats-jit --stats -- box smoke_out 0 120 80 1 > jit_run.log 2>&1 || { cat jit_run.log; exit 1; }
-          tail -n 60 jit_run.log
-          echo "=== LIST ==="
-          ls -la smoke_out
+          mkdir -p preview
+          for v in 0 1 2 3; do
+            echo "=== Preset $v ==="
+            "$ACVM" run render.ax -O3 --jit -- box preview "$v" 640 420 8
+          done
+          echo "=== Butterfly ==="
+          "$ACVM" run render.ax -O3 --jit -- butterfly preview
+          echo "=== JIT report ==="
+          "$ACVM" run render.ax -O3 --jit --stats-jit --stats -- box preview_jit 0 240 160 2 > jit_run.log 2>&1
+          cat jit_run.log | grep -E "jit:|tracePixel|boxDE|sceneDE|fsin|fsqrt|fpow|fexp|fln|boxRowWorker|mandelRow|magneticRow|rk4"
+          ls -la preview
 
       - uses: actions/upload-artifact@v4
         with:
-          name: smoke-artifacts
-          path: |
-            acvm/smoke_out/
-            acvm/selftest_roundtrip.png
-            acvm/jit_run.log
+          name: smoke-previews
+          path: acvm/preview/

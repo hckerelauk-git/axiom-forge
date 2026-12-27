@@ -1,0 +1,111 @@
+function applyBoxPreset(int presetId):void {
+    if (presetId == 0) {
+        gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
+        gRotA = 0.55; gRotB = 0.25;
+        gCamX = 0.2; gCamY = 0.0 - 1.5; gCamZ = 4.7;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.15; gHue = 0.04; gGlass = 0; gMaxSteps = 115;
+    } else if (presetId == 1) {
+        gScale = 0.0 - 2.1; gMinR = 0.52; gIterations = 11;
+        gRotA = 0.95; gRotB = 0.0 - 0.28;
+        gCamX = 1.2; gCamY = 0.0 - 1.2; gCamZ = 4.9;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.12; gHue = 0.22; gGlass = 1; gMaxSteps = 115;
+    } else if (presetId == 2) {
+        gScale = 0.0 - 1.75; gMinR = 0.5; gIterations = 13;
+        gRotA = 0.0; gRotB = 0.0;
+        gCamX = 0.15; gCamY = 0.0 - 0.12; gCamZ = 4.8;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.38; gHue = 0.05; gGlass = 0; gMaxSteps = 150;
+    } else if (presetId == 3) {
+        gScale = 0.0 - 1.85; gMinR = 0.48; gIterations = 11;
+        gRotA = 0.0 - 0.55; gRotB = 0.58;
+        gCamX = 2.6; gCamY = 0.0 - 0.8; gCamZ = 4.6;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.18; gHue = 0.35; gGlass = 2; gMaxSteps = 120;
+    } else {
+        int k = presetId - 4;
+        double ang = (k as double) * 0.7853981633974483;
+        gScale = 0.0 - 1.95; gMinR = 0.6; gIterations = 10;
+        gRotA = 0.55 + ang; gRotB = 0.25 + 0.08 * fsin(ang * 2.0);
+        gCamX = 0.2; gCamY = 0.0 - 1.5; gCamZ = 4.7;
+        gLookX = 0.0; gLookY = 0.0; gLookZ = 0.0;
+        gFov = 1.15; gHue = 0.04; gGlass = 0; gMaxSteps = 105;
+    }
+    gCosA = fcos(gRotA);
+    gSinA = fsin(gRotA);
+    gCosB = fcos(gRotB);
+    gSinB = fsin(gRotB);
+    eof: pass;
+}
+
+function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int spp, bool writePngFile):void {
+    applyBoxPreset(presetId);
+    gW = W; gH = H; gSPP = spp;
+    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
+    gOutBuf = buf;
+    int64 t0 = timeMonotonicNs();
+    parallelFor(0, H, boxRowWorker);
+    int64 t1 = timeMonotonicNs();
+    double ms = ((t1 - t0) as double) / 1000000.0;
+    if (writePngFile) {
+        if (writePng(outPrefix + ".png", W, H, buf) <= 0) {
+            trap("failed to write Mandelbox PNG");
+        }
+    }
+    string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"spp\":" + itoa(spp, 10) + ",\"ms\":" + ftoa(ms) + "}";
+    writeTextFile(outPrefix + ".json", st);
+    free(buf);
+    eof: pass;
+}
+
+function runTierBench(string outPrefix, int W, int H, int spp):void {
+    renderMandelboxPreset(outPrefix, 0, W, H, spp, true);
+    eof: pass;
+}
+
+function main():void {
+    int argc = argCount();
+    string mode = "all";
+    if (argc >= 1) { mode = argAt(0); }
+    string outDir = "out";
+    if (argc >= 2) { outDir = argAt(1); }
+    makeDir(outDir);
+
+    if (mode == "box") {
+        int preset = 0;
+        if (argc >= 3) { preset = atoi(argAt(2)); }
+        int W = 960; int H = 600; int spp = 8;
+        if (argc >= 4) { W = atoi(argAt(3)); }
+        if (argc >= 5) { H = atoi(argAt(4)); }
+        if (argc >= 6) { spp = atoi(argAt(5)); }
+        renderMandelboxPreset(outDir + "/box_" + itoa(preset, 10), preset, W, H, spp, true);
+    } else if (mode == "mandel") {
+        int which = 0;
+        if (argc >= 3) { which = atoi(argAt(2)); }
+        int W = 1080; int H = 675;
+        if (argc >= 4) { W = atoi(argAt(3)); }
+        if (argc >= 5) { H = atoi(argAt(4)); }
+        if (which == 0) {
+            renderMandelbrot(outDir + "/mandel_0", 0.0 - 0.743643887037151, 0.13182590420533, 0.0018, 1400, W, H);
+        } else if (which == 1) {
+            renderMandelbrot(outDir + "/mandel_1", 0.0 - 1.7499576837060936, 0.0000028961938962, 0.000006, 2400, W, H);
+        } else {
+            renderMandelbrot(outDir + "/mandel_2", 0.0 - 0.10109636384562, 0.95628651080914, 0.0065, 1800, W, H);
+        }
+    } else if (mode == "mag") {
+        int preset = 0;
+        if (argc >= 3) { preset = atoi(argAt(2)); }
+        double rot = (preset as double) * 0.35;
+        renderMagnetic(outDir + "/mag_" + itoa(preset, 10), rot, 900, 560);
+    } else if (mode == "butterfly") {
+        runButterfly(outDir + "/butterfly_1e-4.json", 0.0001);
+        runButterfly(outDir + "/butterfly_1e-5.json", 0.00001);
+        runButterfly(outDir + "/butterfly_1e-6.json", 0.000001);
+        renderButterflyPoster(outDir + "/butterfly_poster_1e-4", 0.0001);
+        renderButterflyPoster(outDir + "/butterfly_poster_1e-6", 0.000001);
+    } else if (mode == "bench") {
+        runTierBench(outDir + "/" + argAt(2), 420, 280, 4);
+    }
+    eof: pass;
+}

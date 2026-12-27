@@ -1,0 +1,101 @@
+// Render double pendulum trajectories onto a dark canvas in pure Axiom (line drawing + glow)
+double gAX[2000];
+double gAY[2000];
+double gBX[2000];
+double gBY[2000];
+
+function plotDot(int x, int y, double r, double g, double b):void {
+    if (x < 2 || y < 2 || x >= gW - 2 || y >= gH - 2) { return; }
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int w = 3;
+            if (dx == 0 && dy == 0) { w = 8; }
+            else if (dx == 0 || dy == 0) { w = 4; }
+            int idx = ((y + dy) * gW + (x + dx)) * 3;
+            double nr = @(gOutBuf + idx) as double + r * w * 18.0;
+            double ng = @(gOutBuf + idx + 1) as double + g * w * 18.0;
+            double nb = @(gOutBuf + idx + 2) as double + b * w * 18.0;
+            if (nr > 255.0) { nr = 255.0; }
+            if (ng > 255.0) { ng = 255.0; }
+            if (nb > 255.0) { nb = 255.0; }
+            @(gOutBuf + idx) = (nr as int) as unsigned int8;
+            @(gOutBuf + idx + 1) = (ng as int) as unsigned int8;
+            @(gOutBuf + idx + 2) = (nb as int) as unsigned int8;
+        }
+    }
+    eof: pass;
+}
+
+function drawLine(int x0, int y0, int x1, int y1, double r, double g, double b):void {
+    int dx = x1 - x0;
+    if (dx < 0) { dx = 0 - dx; }
+    int dy = y1 - y0;
+    if (dy < 0) { dy = 0 - dy; }
+    int steps = dx;
+    if (dy > steps) { steps = dy; }
+    if (steps < 1) { steps = 1; }
+    for (int i = 0; i <= steps; i++) {
+        int x = x0 + (x1 - x0) * i / steps;
+        int y = y0 + (y1 - y0) * i / steps;
+        if (x >= 1 && y >= 1 && x < gW - 1 && y < gH - 1) {
+            int idx = (y * gW + x) * 3;
+            double nr = (@(gOutBuf + idx) as double) + r * 40.0;
+            double ng = (@(gOutBuf + idx + 1) as double) + g * 40.0;
+            double nb = (@(gOutBuf + idx + 2) as double) + b * 40.0;
+            if (nr > 255.0) { nr = 255.0; }
+            if (ng > 255.0) { ng = 255.0; }
+            if (nb > 255.0) { nb = 255.0; }
+            @(gOutBuf + idx) = (nr as int) as unsigned int8;
+            @(gOutBuf + idx + 1) = (ng as int) as unsigned int8;
+            @(gOutBuf + idx + 2) = (nb as int) as unsigned int8;
+        }
+    }
+    eof: pass;
+}
+
+function renderButterflyPoster(string outPrefix, double epsRad):void {
+    gW = 1200; gH = 750;
+    ptr unsigned int8 buf = alloc(gW * gH * 3) as ptr unsigned int8;
+    for (int i = 0; i < gW * gH * 3; i += 3) {
+        int y = i / (gW * 3);
+        int c = 8 + (y * 10) / gH;
+        @(buf + i) = c as unsigned int8;
+        @(buf + i + 1) = (c + 3) as unsigned int8;
+        @(buf + i + 2) = (c + 12) as unsigned int8;
+    }
+    gOutBuf = buf;
+
+    double a[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    double b[4] = {2.5307274153917776, 0.0, 0.17453292519943295, 0.0};
+    b[0] = b[0] + epsRad;
+    double dt = 0.0015;
+    double cx = 600.0; double cy = 375.0; double scale = 165.0;
+    int nPts = 1400;
+    int m = 0;
+    for (int st = 0; st < 8400; st++) {
+        if (st % 6 == 0 && m < nPts) {
+            double ax2 = fsin(a[0]) + fsin(a[2]);
+            double ay2 = (0.0 - fcos(a[0])) - fcos(a[2]);
+            double bx2 = fsin(b[0]) + fsin(b[2]);
+            double by2 = (0.0 - fcos(b[0])) - fcos(b[2]);
+            int pxA = (cx + ax2 * scale) as int;
+            int pyA = (cy - ay2 * scale) as int;
+            int pxB = (cx + bx2 * scale) as int;
+            int pyB = (cy - by2 * scale) as int;
+            double frac = (m as double) / (nPts as double);
+            if (m > 0) {
+                // Universe A: electric cyan; Universe B: molten coral — only overlap where identical
+                drawLine(gAX[m - 1] as int, gAY[m - 1] as int, pxA, pyA, 0.18 + 0.5 * frac, 0.75, 1.0);
+                drawLine(gBX[m - 1] as int, gBY[m - 1] as int, pxB, pyB, 1.0, 0.32 * (0.3 + 0.7 * frac), 0.28 + 0.5 * (1.0 - frac));
+            }
+            gAX[m] = pxA as double; gAY[m] = pyA as double;
+            gBX[m] = pxB as double; gBY[m] = pyB as double;
+            m++;
+        }
+        rk4Step(#a[0], dt);
+        rk4Step(#b[0], dt);
+    }
+    writePng(outPrefix + ".png", gW, gH, buf);
+    free(buf);
+    eof: pass;
+}

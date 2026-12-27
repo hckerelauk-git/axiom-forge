@@ -22,7 +22,7 @@ jobs:
         run: |
           set -e
           curl -sL -o llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
-          unzip -q llvm-mingw.zip -d $RUNNER_TEMP
+          python -c "import zipfile,os; zipfile.ZipFile('llvm-mingw.zip').extractall(os.environ['RUNNER_TEMP'])"
           echo "LLVM_MINGW=$RUNNER_TEMP/llvm-mingw-20261215-ucrt-x86_64" >> $GITHUB_ENV
           git clone https://github.com/terr1es/ACVM.git acvm
           cd acvm

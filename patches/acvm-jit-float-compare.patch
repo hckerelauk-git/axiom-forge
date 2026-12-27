@@ -1,0 +1,26 @@
+diff --git a/include/acvm/JIT/X64Assembler.h b/include/acvm/JIT/X64Assembler.h
+index a22dc13..ddd501b 100644
+--- a/include/acvm/JIT/X64Assembler.h
++++ b/include/acvm/JIT/X64Assembler.h
+@@ -41,6 +41,8 @@ enum class Cond : std::uint8_t {
+     Above = 7,           //  ja
+     Sign = 8,            //  js
+     NoSign = 9,          //  jns
++    Parity = 10,         //  jp   (PF=1)
++    NoParity = 11,       //  jnp  (PF=0, ordered comparisons after ucomisd)
+     Less = 12,           //  jl   (signed <)
+     GreaterEqual = 13,   //  jge
+     LessEqual = 14,      //  jle
+diff --git a/src/VM/Jit.cpp b/src/VM/Jit.cpp
+index 5707177..5326566 100644
+--- a/src/VM/Jit.cpp
++++ b/src/VM/Jit.cpp
+@@ -2953,7 +2953,7 @@ std::unique_ptr<jit::ExecutableBlock> compileFunction(const Module& module,
+                 assembler.setcc(cond, kRegA);
+                 assembler.movzx(kRegA, kRegA, Width::Byte);
+                 if (ordered) {
+-                    assembler.setcc(Cond::NoOverflow, kTmp2);   // sets on PF=0
++                    assembler.setcc(Cond::NoParity, kTmp2);   // sets on PF=0
+                     assembler.movzx(kTmp2, kTmp2, Width::Byte);
+                     assembler.and_(kRegA, kTmp2, Width::Qword);
+                 }

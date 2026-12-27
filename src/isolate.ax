@@ -1,6 +1,6 @@
 import ("config.ax");
 
-function boxTestDE(double px, double py, double pz):double {
+double boxTestDE(double px, double py, double pz):double {
     double x = px; double y = py; double z = pz;
     double dr = 1.0;
     int i = 0;
@@ -25,7 +25,7 @@ function boxTestDE(double px, double py, double pz):double {
     return fsqrt(x * x + y * y + z * z) / dabs(dr) * 0.75;
 }
 
-function traceOne(double u, double v):double {
+double traceOne(double u, double v):double {
     // Inline a minimal 4-bounce trace from cam (0.2, -1.5, 4.7) to look (0,0,0) WITHOUT ptr deref
     double fx = -0.2; double fy = 1.5; double fz = 0.0 - 4.7;
     double fl = fsqrt(fx*fx + fy*fy + fz*fz);
@@ -54,49 +54,24 @@ function traceOne(double u, double v):double {
 }
 
 function main():void {
-    print("direct fsin lit=" + fsin(2.5307274153917776) + " fcos=" + fcos(2.5307274153917776) + "\n");
+    print("argCount=", argCount(), "\n");
+    print("direct sin literal: ", fsin(2.5307274153917776), " cos: ", fcos(2.5307274153917776), "\n");
     double tval = 2.5307274153917776;
+    print("fsin(var)=", fsin(tval), "\n");
     for (int i = 0; i < 8; i++) {
-        double x = tval + (i as double) * 0.001;
-        print("iter " + i + " fsin=" + fsin(x) + " fcos=" + fcos(x) + " fsqrt(2)=" + fsqrt(2.0) + "\n");
+        double x = 2.5307274153917776 + (i as double) * 0.001;
+        print("iter ", i, " fsin=", fsin(x), " fcos=", fcos(x), " fsqrt(2)=", fsqrt(2.0), "\n");
     }
-    print("DE(0,0,0)=" + boxTestDE(0.0, 0.0, 0.0) + " DE(0,0,6)=" + boxTestDE(0.0, 0.0, 6.0) + " DE(0,0,4)=" + boxTestDE(0.0, 0.0, 4.0) + " DE(0,0,3)=" + boxTestDE(0.0, 0.0, 3.0) + "\n");
+    // Direct probe of boxDE at known points
+    print("DE(0,0,0)=", boxTestDE(0.0, 0.0, 0.0), "\n");
+    print("DE(0,0,6)=", boxTestDE(0.0, 0.0, 6.0), " DE(0,0,4)=", boxTestDE(0.0, 0.0, 4.0), " DE(0,0,3)=", boxTestDE(0.0, 0.0, 3.0), "\n");
     for (int y = 0; y < 5; y++) {
-        string line = "";
         for (int x = 0; x < 9; x++) {
             double u = (x as double) * 0.25 - 1.0;
             double v = 1.0 - (y as double) * 0.5;
-            line += itoa((traceOne(u, v) * 100.0) as int, 10) + " ";
+            print(itoa((traceOne(u, v) * 100.0) as int, 10), " ");
         }
-        print(line + "\n");
+        print("\n");
     }
-    // Test parallelFor writing gOutBuf!
-    int W = 64; int H = 64;
-    gW = W; gH = H; gSPP = 1;
-    ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
-    for (int i = 0; i < W * H * 3; i++) { @(buf + i) = 0 as unsigned int8; }
-    gOutBuf = buf;
-    parallelFor(0, H, probeWorker);
-    int nonZero = 0;
-    int maxVal = 0;
-    for (int i = 0; i < W * H * 3; i++) {
-        int v = @(buf + i) as int;
-        if (v > 0) { nonZero++; }
-        if (v > maxVal) { maxVal = v; }
-    }
-    print("parallelFor worker pixels nonzero=" + nonZero + " max=" + maxVal + "\n");
-    free(buf);
-    eof: pass;
-}
-
-function probeWorker(int row):int {
-    for (int x = 0; x < gW; x++) {
-        int v = (fsin((x as double) * 0.1 + row * 0.1) * 120.0 + 120.0) as int;
-        int idx = (row * gW + x) * 3;
-        @(gOutBuf + idx) = v as unsigned int8;
-        @(gOutBuf + idx + 1) = v as unsigned int8;
-        @(gOutBuf + idx + 2) = v as unsigned int8;
-    }
-    return 0;
     eof: pass;
 }

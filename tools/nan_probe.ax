@@ -1,0 +1,9 @@
+function main():void {
+    double z = 0.0;
+    double nanVal = z / z;
+    bool b = (nanVal != 1.0);
+    bool c = (nanVal == 1.0);
+    print("b=" + b + " c=" + c + "\n");
+    if (b) { print("if_b_true\n"); } else { print("if_b_false\n"); }
+    eof: pass;
+}

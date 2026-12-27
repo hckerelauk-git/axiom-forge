@@ -23,8 +23,5 @@ jobs:
           cmake -S . -B build -G "Ninja" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DACVM_INSTALL_COMMAND=OFF -DACVM_BUILD_TESTS=ON
           cmake --build build -j 4 --target acvm
           cp ../tools/inspect_ir.py ./
-          ./build/bin/acvm ir tests/jit_float_branch_check.ax -O2 > ir_full.txt
-          python inspect_ir.py
-          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 > interp.txt
-          ./build/bin/acvm run tests/jit_float_branch_check.ax -O2 --jit-c1 > c1.txt
-          python -c "a=open('interp.txt').readlines(); b=open('c1.txt').readlines(); print('lens', len(a), len(b)); [print(i, repr(a[i]), repr(b[i])) for i in range(min(len(a),len(b))) if a[i]!=b[i]][:20]"
+          cp ../tools/nan_probe.ax ../tools/check_nan_ne.py ./
+          python check_nan_ne.py

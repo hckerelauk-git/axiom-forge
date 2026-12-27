@@ -1,5 +1,6 @@
 import ("pngio.ax");
 import (time);
+import (io);
 
 union FBits {
     double f;
@@ -20,13 +21,17 @@ double gLookY = 0.0;
 double gLookZ = 0.0;
 double gHue = 0.0;
 int gGlass = 0;
+double gCosA = 1.0;
+double gSinA = 0.0;
+double gCosB = 1.0;
+double gSinB = 0.0;
 int gMaxSteps = 90;
 int gMaxBounce = 5;
 double gFov = 1.05;
 int gIterations = 16;
 
 function dabs(double x):double {
-    if (x < 0.0) { return -x; }
+    if (x < 0.0) { return (0.0 - x); }
     return x;
 }
 
@@ -139,7 +144,7 @@ function fsin(double x):double {
     int turns = (x / twoPi) as int;
     x = x - (turns as double) * twoPi;
     if (x > pi) { x -= twoPi; }
-    if (x < -pi) { x += twoPi; }
+    if (x < (0.0 - pi)) { x += twoPi; }
     double x2 = x * x;
     // sin(x) = x * (1 - x2/6 + x4/120 - x6/5040 + x8/362880 - x10/39916800 + x12/6227020800)
     double s = 1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 * (1.0 / 362880.0 - x2 * (1.0 / 39916800.0 - x2 / 6227020800.0)))));
@@ -166,9 +171,9 @@ function boxDE(double px, double py, double pz, ptr double info):double {
     double invR2 = 1.0 / (minR * minR);
     int n = 0;
     while (n < gIterations) {
-        x = dmax(-fold, dmin(x, fold)) * 2.0 - x;
-        y = dmax(-fold, dmin(y, fold)) * 2.0 - y;
-        z = dmax(-fold, dmin(z, fold)) * 2.0 - z;
+        x = dmax((0.0 - fold), dmin(x, fold)) * 2.0 - x;
+        y = dmax((0.0 - fold), dmin(y, fold)) * 2.0 - y;
+        z = dmax((0.0 - fold), dmin(z, fold)) * 2.0 - z;
         r = x * x + y * y + z * z;
         if (r < cMinR2) {
             double k = invR2;
@@ -199,15 +204,10 @@ function boxDE(double px, double py, double pz, ptr double info):double {
 }
 
 function sceneDE(double px, double py, double pz, ptr double info):double {
-    // Rotate world around Y by gRotA and around Z by gRotB for sculptural orientation
-    double ca = fcos(gRotA);
-    double sa = fsin(gRotA);
-    double x1 = px * ca + pz * sa;
-    double z1 = -px * sa + pz * ca;
-    double cb = fcos(gRotB);
-    double sb = fsin(gRotB);
-    double x2 = x1 * cb - py * sb;
-    double y2 = x1 * sb + py * cb;
+    double x1 = px * gCosA + pz * gSinA;
+    double z1 = (0.0 - px) * gSinA + pz * gCosA;
+    double x2 = x1 * gCosB - py * gSinB;
+    double y2 = x1 * gSinB + py * gCosB;
     return boxDE(x2, y2, z1, info);
 }
 
@@ -229,8 +229,8 @@ function calcNormal(double x, double y, double z, ptr double n):void {
     double d3 = sceneDE(x - eps, y - eps, z + eps, #i1[0]) - sceneDE(x + eps, y + eps, z - eps, #i2[0]);
     double d4 = sceneDE(x + eps, y + eps, z + eps, #i1[0]) - sceneDE(x - eps, y - eps, z - eps, #i2[0]);
     @(n) = d1 - d2 - d3 + d4;
-    @(n + 1) = -d1 + d2 - d3 + d4;
-    @(n + 2) = -d1 - d2 + d3 + d4;
+    @(n + 1) = (0.0 - d1) + d2 - d3 + d4;
+    @(n + 2) = (0.0 - d1) - d2 + d3 + d4;
     normalize3(n);
     eof: pass;
 }
@@ -300,11 +300,11 @@ function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr 
     double fx = gLookX - gCamX; double fy = gLookY - gCamY; double fz = gLookZ - gCamZ;
     normalize3(#fx);
     // right = f x up(0,1,0) = (-fz, 0, fx)
-    double rx = -fz; double ry = 0.0; double rz = fx;
+    double rx = 0.0 - fz; double ry = 0.0; double rz = fx;
     double rl = fsqrt(rx * rx + rz * rz) + 1e-30;
     rx /= rl; rz /= rl;
     // up = r x f = (ry*fz - rz*fy, rz*fx - rx*fz, rx*fy - ry*fx)
-    double ux = -rz * fy;
+    double ux = (0.0 - rz) * fy;
     double uy = rz * fx - rx * fz;
     double uz = rx * fy;
     double ul = fsqrt(ux * ux + uy * uy + uz * uz) + 1e-30;
@@ -366,7 +366,7 @@ function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr 
             double hx = ox + dx * t; double hy = oy + dy * t; double hz = oz + dz * t;
             calcNormal(hx, hy, hz, #norm[0]);
             double nx = norm[0]; double ny = norm[1]; double nz = norm[2];
-            double ndv = -(nx * dx + ny * dy + nz * dz);
+            double ndv = 0.0 - (nx * dx + ny * dy + nz * dz);
             if (ndv < 0.0) { ndv = 0.0; }
             double fres = 0.06 + 0.94 * fpow(1.0 - ndv, 5.0);
             double ao = calcAO(hx, hy, hz, nx, ny, nz);
@@ -425,7 +425,7 @@ function tracePixel(int px, int py, int W, int H, int spp, int bounceLimit, ptr 
             } else {
                 // Glossy dielectric / crystal sculpture with chromatic tint
                 double ior = 1.48;
-                double cosi = -dx * nx - dy * ny - dz * nz;
+                double cosi = (0.0 - dx) * nx - dy * ny - dz * nz;
                 if (cosi < 0.0) { cosi = 0.0; }
                 double refl = 0.05 + 0.95 * fpow(1.0 - cosi, 5.0);
                 double dotdn = 2.0 * (dx * nx + dy * ny + dz * nz);
@@ -580,8 +580,8 @@ function magneticRow(int row):void {
         int steps = 0;
         double accTrap = 0.0;
         while (steps < 360) {
-            double fx = -0.28 * bx - 1.35 * vx;
-            double fy = -0.28 * by - 1.35 * vy;
+            double fx = 0.0 - 0.28 * bx - 1.35 * vx;
+            double fy = 0.0 - 0.28 * by - 1.35 * vy;
             for (int m = 0; m < 3; m++) {
                 double ang = (m as double) * 2.0943951023931953 + gRotA;
                 double mx = 1.05 * fcos(ang);
@@ -648,7 +648,7 @@ function pendulumDeriv(ptr double s, ptr double out):void {
     double L2 = 1.0;
     double g = 9.81;
     double den = 3.0 - fcos(2.0 * d);
-    double a1 = (-3.0 * g * fsin(t1) - g * fsin(t1 - 2.0 * t2) - 2.0 * sd * (w2 * w2 * L2 + w1 * w1 * L1 * cd)) / (L1 * den);
+    double a1 = ((0.0 - 3.0) * g * fsin(t1) - g * fsin(t1 - 2.0 * t2) - 2.0 * sd * (w2 * w2 * L2 + w1 * w1 * L1 * cd)) / (L1 * den);
     double a2 = (2.0 * sd * (2.0 * w1 * w1 * L1 + 2.0 * g * fcos(t1) + w2 * w2 * L2 * cd)) / (L2 * den);
     @(out) = w1;
     @(out + 1) = a1;
@@ -692,9 +692,9 @@ function runButterfly(string outPath, double epsRad):void {
         if (st % stride == 0) {
             if (frame > 0) { sA += ","; sB += ","; sSep += ","; }
             // A: (x1,y1,x2,y2); B: (x1,y1,x2,y2)
-            double ax1 = fsin(a[0]); double ay1 = -fcos(a[0]);
+            double ax1 = fsin(a[0]); double ay1 = 0.0 - fcos(a[0]);
             double ax2 = ax1 + fsin(a[2]); double ay2 = ay1 - fcos(a[2]);
-            double bx1 = fsin(b[0]); double by1 = -fcos(b[0]);
+            double bx1 = fsin(b[0]); double by1 = 0.0 - fcos(b[0]);
             double bx2 = bx1 + fsin(b[2]); double by2 = by1 - fcos(b[2]);
             sA += "[" + ftoa(ax1) + "," + ftoa(ay1) + "," + ftoa(ax2) + "," + ftoa(ay2) + "]";
             sB += "[" + ftoa(bx1) + "," + ftoa(by1) + "," + ftoa(bx2) + "," + ftoa(by2) + "]";
@@ -708,13 +708,19 @@ function runButterfly(string outPath, double epsRad):void {
         rk4Step(#b[0], dt);
     }
     string js = "{\"dtFrame\":" + ftoa(dt * (stride as double)) + ",\"epsRad\":" + ftoa(epsRad) + ",\"frames\":" + itoa(frame, 10) + ",\"a\":[" + sA + "],\"b\":[" + sB + "],\"sep\":[" + sSep + "]}";
-    writeTextFile(outPath, js);
+    if (writeTextFile(outPath, js) <= 0) { trap("failed to write json"); }
     eof: pass;
 }
 
 // Compute Mandelbox still or frame: presets:
 // 0 = Obsidian Gold Citadel, 1 = Glass Nebula Temple, 2 = Infinite Corridor Abyss,
 // 3 = Frozen Cathedral, 4..15 = rotation orbit frames
+function outDirParent(string prefix):string {
+    int pos = lastIndexOf(prefix, "/");
+    if (pos < 0) { return "."; }
+    return substring(prefix, 0, pos);
+}
+
 function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int spp, bool writePngFile):void {
     gW = W; gH = H; gSPP = spp;
     gMaxSteps = 110;
@@ -757,6 +763,8 @@ function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int
         gMaxSteps = 85;
     }
 
+    gCosA = fcos(gRotA); gSinA = fsin(gRotA);
+    gCosB = fcos(gRotB); gSinB = fsin(gRotB);
     ptr unsigned int8 buf = alloc(W * H * 3) as ptr unsigned int8;
     gOutBuf = buf;
     int64 t0 = timeMonotonicNs();
@@ -764,7 +772,7 @@ function renderMandelboxPreset(string outPrefix, int presetId, int W, int H, int
     int64 t1 = timeMonotonicNs();
     double ms = ((t1 - t0) as double) / 1000000.0;
     if (writePngFile) {
-        writePng(outPrefix + ".png", W, H, buf);
+        if (writePng(outPrefix + ".png", W, H, buf) <= 0) { trap("failed to write PNG output"); }
     }
     // Write stats sidecar from Axiom
     string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"spp\":" + itoa(spp, 10) + ",\"ms\":" + ftoa(ms) + "}";
@@ -782,7 +790,7 @@ function renderMandelbrot(string outPrefix, double cx, double cy, double span, i
     parallelFor(0, H, mandelRowWorker);
     int64 t1 = timeMonotonicNs();
     double ms = ((t1 - t0) as double) / 1000000.0;
-    writePng(outPrefix + ".png", W, H, buf);
+    if (writePng(outPrefix + ".png", W, H, buf) <= 0) { trap("failed to write PNG output"); }
     string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"iterations\":" + itoa(iters, 10) + ",\"span\":" + ftoa(span) + ",\"ms\":" + ftoa(ms) + "}";
     writeTextFile(outPrefix + ".json", st);
     free(buf);
@@ -797,7 +805,7 @@ function renderMagnetic(string outPrefix, double rotA, int W, int H):void {
     parallelFor(0, H, magneticRowWorker);
     int64 t1 = timeMonotonicNs();
     double ms = ((t1 - t0) as double) / 1000000.0;
-    writePng(outPrefix + ".png", W, H, buf);
+    if (writePng(outPrefix + ".png", W, H, buf) <= 0) { trap("failed to write PNG output"); }
     string st = "{\"width\":" + itoa(W, 10) + ",\"height\":" + itoa(H, 10) + ",\"ms\":" + ftoa(ms) + "}";
     writeTextFile(outPrefix + ".json", st);
     eof: pass;
@@ -816,6 +824,7 @@ function main():void {
     string outDir = "out";
     if (argc >= 2) { outDir = argAt(1); }
 
+    makeDir(outDir);
     if (mode == "box") {
         int v = 0;
         if (argc >= 3) { v = atoi(argAt(2)); }
